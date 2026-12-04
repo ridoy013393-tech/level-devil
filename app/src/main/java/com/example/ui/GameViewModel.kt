@@ -1,0 +1,463 @@
+package com.example.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.audio.GameAudioEngine
+import com.example.audio.MusicTrack
+import com.example.audio.SfxType
+import com.example.data.db.*
+import com.example.game.engine.SmartAiSystem
+import com.example.game.levels.LevelCatalog
+import com.example.game.model.*
+import java.util.Calendar
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+
+sealed interface AppScreen {
+  data object Splash : AppScreen
+  data object MainMenu : AppScreen
+  data object ModeSelect : AppScreen
+  data object WorldSelect : AppScreen
+  data class LevelSelect(val worldId: Int) : AppScreen
+  data object CharacterShop : AppScreen
+  data object Achievements : AppScreen
+  data object AudioSettings : AppScreen
+  data object GraphicsSettings : AppScreen
+  data object ControlCustomization : AppScreen
+  data object Gameplay : AppScreen
+}
+
+enum class GameplayModal {
+  NONE,
+  PAUSE,
+  VICTORY,
+  GAME_OVER,
+}
+
+data class ActiveSessionState(
+  val mode: GameMode = GameMode.CLASSIC,
+  val level: LevelDef = LevelCatalog.getLevel(1),
+  val launchToken: Long = 0L,
+  val ghostFrames: List<GhostFrame> = emptyList(),
+  val modal: GameplayModal = GameplayModal.NONE,
+  val lastDeaths: Int = 0,
+  val lastTimeSec: Float = 0f,
+  val lastEarnedGems: Int = 0,
+  val lastUnlockedSecretId: Int? = null,
+  val survivalWave: Int = 1,
+  val bossRushIndex: Int = 0,
+  val isBossRushComplete: Boolean = false,
+  val dailyDateKey: String = "",
+)
+
+class GameViewModel(application: Application) : AndroidViewModel(application) {
+  private val db = GameDatabase.getInstance(application)
+  private val repo = GameRepository(application, db.gameDao())
+  val audioEngine = GameAudioEngine(application)
+
+  val progress: StateFlow<PlayerProgressEntity> =
+    repo.progress.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlayerProgressEntity())
+
+  val levelRecords: StateFlow<Map<Int, LevelRecordEntity>> =
+    repo.levelRecords
+      .map { list -> list.associateBy { it.levelId } }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+  val achievements: StateFlow<List<AchievementEntity>> =
+    repo.achievements.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+  val settings: StateFlow<GameSettingsEntity> =
+    repo.settings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GameSettingsEntity())
+
+  private val _screen = MutableStateFlow<AppScreen>(AppScreen.Splash)
+  val screen: StateFlow<AppScreen> = _screen.asStateFlow()
+
+  private val _session = MutableStateFlow(ActiveSessionState())
+  val session: StateFlow<ActiveSessionState> = _session.asStateFlow()
+
+  private val _toastMessage = MutableStateFlow<String?>(null)
+  val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+
+  private var launchCounter = 1L
+
+  init {
+    viewModelScope.launch {
+      repo.initializeAndMigrateIfNeeded()
+    }
+    viewModelScope.launch {
+      settings.collect { s ->
+        audioEngine.setVolumes(s.masterVolume, s.musicVolume, s.sfxVolume)
+      }
+    }
+  }
+
+  fun playButtonSfx() {
+    audioEngine.playSfx(SfxType.BUTTON)
+  }
+
+  fun navigateTo(target: AppScreen) {
+    _screen.value = target
+    if (target != AppScreen.Splash && target != AppScreen.Gameplay) {
+      audioEngine.playMusic(MusicTrack.MENU)
+    }
+  }
+
+  fun handleBackPressed(): Boolean {
+    return when (val cur = _screen.value) {
+      AppScreen.Splash -> true
+      AppScreen.MainMenu -> false
+      is AppScreen.LevelSelect -> {
+        playButtonSfx()
+        navigateTo(AppScreen.WorldSelect)
+        true
+      }
+      AppScreen.Gameplay -> {
+        val mod = _session.value.modal
+        if (mod == GameplayModal.NONE) {
+          pauseGameplay()
+        } else if (mod == GameplayModal.PAUSE) {
+          resumeGameplay()
+        } else {
+          exitGameplayToMenu()
+        }
+        true
+      }
+      else -> {
+        playButtonSfx()
+        navigateTo(AppScreen.MainMenu)
+        true
+      }
+    }
+  }
+
+  fun startContinueClassic() {
+    val curLevel = progress.value.currentLevel.coerceIn(1, progress.value.unlockedLevel)
+    startLevel(curLevel, GameMode.CLASSIC)
+  }
+
+  fun startMode(mode: GameMode) {
+    playButtonSfx()
+    when (mode) {
+      GameMode.CLASSIC, GameMode.NIGHTMARE, GameMode.TIME_ATTACK, GameMode.PRACTICE -> {
+        val lvl = progress.value.currentLevel.coerceIn(1, progress.value.unlockedLevel)
+        startLevel(lvl, mode)
+      }
+      GameMode.SURVIVAL -> {
+        val wave = 1
+        val seed = System.currentTimeMillis()
+        val lvl = LevelCatalog.generateProceduralLevel(seed, difficultyBias = 0.32f, label = "SURVIVAL WAVE #$wave")
+        launchGameplaySession(
+          ActiveSessionState(
+            mode = GameMode.SURVIVAL,
+            level = lvl,
+            launchToken = ++launchCounter,
+            survivalWave = wave,
+          )
+        )
+      }
+      GameMode.BOSS_RUSH -> {
+        val bosses = LevelCatalog.getBossLevels()
+        val firstBoss = bosses.first()
+        launchGameplaySession(
+          ActiveSessionState(
+            mode = GameMode.BOSS_RUSH,
+            level = firstBoss,
+            launchToken = ++launchCounter,
+            bossRushIndex = 0,
+          )
+        )
+      }
+      GameMode.DAILY_CHALLENGE -> {
+        val dateKey = todayDateKey()
+        val seed = dateKey.hashCode().toLong() * 31337L + 7919L
+        val lvl = LevelCatalog.generateProceduralLevel(seed, difficultyBias = 0.65f, label = "DAILY $dateKey")
+        launchGameplaySession(
+          ActiveSessionState(
+            mode = GameMode.DAILY_CHALLENGE,
+            level = lvl,
+            launchToken = ++launchCounter,
+            dailyDateKey = dateKey,
+          )
+        )
+      }
+    }
+  }
+
+  fun startLevel(levelId: Int, mode: GameMode = GameMode.CLASSIC) {
+    playButtonSfx()
+    val lvl = LevelCatalog.getLevel(levelId)
+    viewModelScope.launch {
+      if (mode == GameMode.CLASSIC && levelId <= LevelCatalog.MAIN_LEVEL_COUNT) {
+        repo.saveCurrentLevel(levelId)
+      }
+      val rec = repo.getLevelRecord(levelId)
+      val ghost = if (rec != null && rec.ghostJson.isNotBlank()) SmartAiSystem.parseGhost(rec.ghostJson) else emptyList()
+      launchGameplaySession(
+        ActiveSessionState(
+          mode = mode,
+          level = lvl,
+          launchToken = ++launchCounter,
+          ghostFrames = ghost,
+        )
+      )
+    }
+  }
+
+  private fun launchGameplaySession(newSession: ActiveSessionState) {
+    _session.value = newSession
+    _screen.value = AppScreen.Gameplay
+    audioEngine.playWorldMusic(newSession.level.world, newSession.level.boss != null)
+  }
+
+  fun pauseGameplay() {
+    if (_session.value.modal == GameplayModal.NONE) {
+      playButtonSfx()
+      _session.update { it.copy(modal = GameplayModal.PAUSE) }
+    }
+  }
+
+  fun resumeGameplay() {
+    playButtonSfx()
+    _session.update { it.copy(modal = GameplayModal.NONE) }
+  }
+
+  fun restartActiveLevel() {
+    playButtonSfx()
+    val cur = _session.value
+    if (cur.mode == GameMode.SURVIVAL) {
+      startMode(GameMode.SURVIVAL)
+    } else if (cur.mode == GameMode.BOSS_RUSH) {
+      startMode(GameMode.BOSS_RUSH)
+    } else {
+      _session.update {
+        it.copy(
+          launchToken = ++launchCounter,
+          modal = GameplayModal.NONE,
+        )
+      }
+    }
+  }
+
+  fun nextAfterVictory() {
+    playButtonSfx()
+    val cur = _session.value
+    when (cur.mode) {
+      GameMode.SURVIVAL -> {
+        val nextWave = cur.survivalWave + 1
+        val diff = (0.30f + nextWave * 0.06f).coerceAtMost(1.0f)
+        val lvl = LevelCatalog.generateProceduralLevel(System.currentTimeMillis() + nextWave * 97L, diff, "SURVIVAL WAVE #$nextWave")
+        launchGameplaySession(
+          cur.copy(
+            level = lvl,
+            launchToken = ++launchCounter,
+            modal = GameplayModal.NONE,
+            survivalWave = nextWave,
+          )
+        )
+      }
+      GameMode.BOSS_RUSH -> {
+        val bosses = LevelCatalog.getBossLevels()
+        val nextIdx = cur.bossRushIndex + 1
+        if (nextIdx < bosses.size) {
+          launchGameplaySession(
+            cur.copy(
+              level = bosses[nextIdx],
+              launchToken = ++launchCounter,
+              modal = GameplayModal.NONE,
+              bossRushIndex = nextIdx,
+            )
+          )
+        } else {
+          exitGameplayToMenu()
+        }
+      }
+      GameMode.DAILY_CHALLENGE -> {
+        exitGameplayToMenu()
+      }
+      else -> {
+        val curId = cur.level.id
+        if (curId < LevelCatalog.MAIN_LEVEL_COUNT) {
+          startLevel(curId + 1, cur.mode)
+        } else if (curId in (LevelCatalog.MAIN_LEVEL_COUNT + 1) until LevelCatalog.TOTAL_LEVEL_COUNT) {
+          startLevel(curId + 1, cur.mode)
+        } else {
+          exitGameplayToMenu()
+        }
+      }
+    }
+  }
+
+  fun onEngineDeath(deaths: Int, gameOver: Boolean) {
+    viewModelScope.launch {
+      repo.recordDeath(1)
+      if (gameOver) {
+        val cur = _session.value
+        if (cur.mode == GameMode.SURVIVAL && cur.survivalWave > 1) {
+          repo.recordSurvivalWave(cur.survivalWave - 1)
+        }
+        _session.update { it.copy(modal = GameplayModal.GAME_OVER, lastDeaths = deaths) }
+      }
+    }
+  }
+
+  fun onEngineWin(
+    levelId: Int,
+    deaths: Int,
+    timeSec: Float,
+    ghostJson: String,
+    unlockedSecretId: Int?,
+    gemsBonus: Int,
+    bossDefeated: Boolean,
+  ) {
+    viewModelScope.launch {
+      val cur = _session.value
+      var earnedGems = gemsBonus
+      var bossRushFinished = false
+      when (cur.mode) {
+        GameMode.SURVIVAL -> {
+          repo.recordSurvivalWave(cur.survivalWave)
+          earnedGems += cur.survivalWave * 3
+        }
+        GameMode.BOSS_RUSH -> {
+          val waveCleared = cur.bossRushIndex + 1
+          repo.recordBossRushWave(waveCleared)
+          earnedGems += 10
+          if (waveCleared >= LevelCatalog.getBossLevels().size) {
+            bossRushFinished = true
+          }
+        }
+        GameMode.DAILY_CHALLENGE -> {
+          repo.recordDailyComplete(cur.dailyDateKey)
+          earnedGems += 25
+        }
+        else -> {
+          earnedGems =
+            repo.recordLevelWin(
+              levelId = levelId,
+              deaths = deaths,
+              timeSec = timeSec,
+              ghostJson = ghostJson,
+              unlockedSecretLevelId = unlockedSecretId,
+              collectedGemBonus = gemsBonus,
+              defeatedBoss = bossDefeated,
+            )
+        }
+      }
+
+      _session.update {
+        it.copy(
+          modal = GameplayModal.VICTORY,
+          lastDeaths = deaths,
+          lastTimeSec = timeSec,
+          lastEarnedGems = earnedGems,
+          lastUnlockedSecretId = unlockedSecretId,
+          isBossRushComplete = bossRushFinished,
+        )
+      }
+    }
+  }
+
+  fun exitGameplayToMenu() {
+    playButtonSfx()
+    _session.update { it.copy(modal = GameplayModal.NONE) }
+    navigateTo(AppScreen.MainMenu)
+  }
+
+  fun buyOrEquipSkin(skin: CharacterSkin) {
+    playButtonSfx()
+    viewModelScope.launch {
+      val ok = repo.buyOrEquipSkin(skin.id, skin.unlockCostGems)
+      _toastMessage.value =
+        if (ok) "Equipped ${skin.name}!"
+        else "Need ${skin.unlockCostGems} gems to unlock ${skin.name}"
+    }
+  }
+
+  fun clearToast() {
+    _toastMessage.value = null
+  }
+
+  fun updateAudioSettings(master: Float, music: Float, sfx: Float) {
+    viewModelScope.launch {
+      repo.updateSettings {
+        it.copy(
+          masterVolume = master.coerceIn(0f, 1f),
+          musicVolume = music.coerceIn(0f, 1f),
+          sfxVolume = sfx.coerceIn(0f, 1f),
+        )
+      }
+    }
+  }
+
+  fun updateGraphicsSettings(quality: GraphicsQuality, showGhost: Boolean) {
+    playButtonSfx()
+    viewModelScope.launch {
+      repo.updateSettings {
+        it.copy(graphicsQuality = quality.name, showGhostReplay = showGhost)
+      }
+    }
+  }
+
+  fun updateControlSettings(config: ControlLayoutConfig) {
+    viewModelScope.launch {
+      repo.updateSettings {
+        it.copy(
+          buttonScale = config.buttonScale.coerceIn(0.75f, 1.35f),
+          buttonAlpha = config.buttonAlpha.coerceIn(0.25f, 1.0f),
+          leftPadOffsetX = config.leftPadOffsetX.coerceIn(-40f, 80f),
+          leftPadOffsetY = config.leftPadOffsetY.coerceIn(-60f, 40f),
+          rightPadOffsetX = config.rightPadOffsetX.coerceIn(-80f, 40f),
+          rightPadOffsetY = config.rightPadOffsetY.coerceIn(-60f, 40f),
+          hapticsEnabled = config.hapticsEnabled,
+        )
+      }
+    }
+  }
+
+  fun resetAllProgress() {
+    playButtonSfx()
+    viewModelScope.launch {
+      repo.resetAllProgress()
+      _toastMessage.value = "All save data reset."
+    }
+  }
+
+  fun toControlConfig(s: GameSettingsEntity): ControlLayoutConfig =
+    ControlLayoutConfig(
+      buttonScale = s.buttonScale,
+      buttonAlpha = s.buttonAlpha,
+      leftPadOffsetX = s.leftPadOffsetX,
+      leftPadOffsetY = s.leftPadOffsetY,
+      rightPadOffsetX = s.rightPadOffsetX,
+      rightPadOffsetY = s.rightPadOffsetY,
+      hapticsEnabled = s.hapticsEnabled,
+    )
+
+  fun toGraphicsQuality(s: GameSettingsEntity): GraphicsQuality =
+    GraphicsQuality.entries.firstOrNull { it.name == s.graphicsQuality } ?: GraphicsQuality.HIGH
+
+  fun todayDateKey(): String {
+    val cal = Calendar.getInstance()
+    val y = cal.get(Calendar.YEAR)
+    val m = cal.get(Calendar.MONTH) + 1
+    val d = cal.get(Calendar.DAY_OF_MONTH)
+    return "%04d-%02d-%02d".format(y, m, d)
+  }
+
+  fun onAppPause() {
+    audioEngine.onLifecyclePause()
+    if (_screen.value == AppScreen.Gameplay && _session.value.modal == GameplayModal.NONE) {
+      _session.update { it.copy(modal = GameplayModal.PAUSE) }
+    }
+  }
+
+  fun onAppResume() {
+    audioEngine.onLifecycleResume()
+  }
+
+  override fun onCleared() {
+    super.onCleared()
+    audioEngine.release()
+  }
+}

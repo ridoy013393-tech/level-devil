@@ -1,25 +1,175 @@
 package com.example
 
+import com.example.audio.GameAudioSink
+import com.example.audio.SfxType
+import com.example.game.engine.GameEngine
+import com.example.game.engine.GameEngineCallbacks
+import com.example.game.engine.InputSnapshot
+import com.example.game.levels.LevelCatalog
+import com.example.game.model.*
 import java.io.File
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class ExampleUnitTest {
-  @Test
-  fun offlineGameAssetsExist() {
-    val requiredAssets =
-      listOf(
-        "src/main/assets/index.html",
-        "src/main/assets/css/styles.css",
-        "src/main/assets/js/storage.js",
-        "src/main/assets/js/audio.js",
-        "src/main/assets/js/levels.js",
-        "src/main/assets/js/engine.js",
-        "src/main/assets/js/main.js",
-      )
-    for (relPath in requiredAssets) {
-      val file = File(relPath)
-      assertTrue("Missing asset: ${file.absolutePath}", file.exists() && file.length() > 0)
+
+  private class NoOpAudio : GameAudioSink {
+    val played = mutableListOf<SfxType>()
+    override fun playSfx(type: SfxType, rate: Float) {
+      played.add(type)
     }
+  }
+
+  private fun idleInput(
+    left: Boolean = false,
+    right: Boolean = false,
+    jumpHeld: Boolean = false,
+    jumpPressedEdge: Boolean = false,
+    dashPressedEdge: Boolean = false,
+    slideHeld: Boolean = false,
+  ) = InputSnapshot(left, right, jumpHeld, jumpPressedEdge, dashPressedEdge, slideHeld)
+
+  @Test
+  fun nativeWavAudioAssetsExistAndValid() {
+    val rawFiles =
+      listOf(
+        "sfx_jump.wav",
+        "sfx_double_jump.wav",
+        "sfx_dash.wav",
+        "sfx_slide.wav",
+        "sfx_run.wav",
+        "sfx_land.wav",
+        "sfx_death.wav",
+        "sfx_respawn.wav",
+        "sfx_trap.wav",
+        "sfx_spike.wav",
+        "sfx_laser.wav",
+        "sfx_door.wav",
+        "sfx_checkpoint.wav",
+        "sfx_victory.wav",
+        "sfx_button.wav",
+        "mus_menu.wav",
+        "mus_boss.wav",
+      ) + (1..12).map { "mus_world_$it.wav" }
+
+    for (name in rawFiles) {
+      val file = File("src/main/res/raw/$name")
+      assertTrue("Missing audio file: ${file.absolutePath}", file.exists())
+      assertTrue("Empty WAV file: $name", file.length() > 44L)
+    }
+  }
+
+  @Test
+  fun legacyWebViewAssetsRemoved() {
+    assertFalse("index.html must be removed", File("src/main/assets/index.html").exists())
+    assertFalse("engine.js must be removed", File("src/main/assets/js/engine.js").exists())
+  }
+
+  @Test
+  fun worldsAnd220LevelsCatalogIntegrity() {
+    assertEquals(12, LevelCatalog.WORLDS.size)
+    assertEquals(12, LevelCatalog.getBossLevels().size)
+
+    for (id in 1..LevelCatalog.TOTAL_LEVEL_COUNT) {
+      val lvl = LevelCatalog.getLevel(id)
+      assertEquals(id, lvl.id)
+      assertTrue("Level $id width must be >= 960", lvl.width >= 960f)
+      assertTrue("Level $id must have solid geometry", lvl.solids.isNotEmpty())
+      if (id <= LevelCatalog.MAIN_LEVEL_COUNT && id % 18 == 0) {
+        assertNotNull("World boss level $id missing boss config", lvl.boss)
+      }
+    }
+
+    val survivalLvl = LevelCatalog.generateProceduralLevel(123456789L, 0.5f, "SURVIVAL TEST")
+    assertEquals("SURVIVAL TEST", survivalLvl.name)
+    assertTrue(survivalLvl.solids.isNotEmpty())
+    assertEquals(8, SkinCatalog.ALL.size)
+  }
+
+  @Test
+  fun nativePhysicsJumpDoubleJumpDashAndSlideWork() {
+    val audio = NoOpAudio()
+    var deathCount = 0
+    var winLevelId = -1
+    val engine =
+      GameEngine(
+        audio = audio,
+        callbacks =
+          object : GameEngineCallbacks {
+            override fun onDeath(levelDeaths: Int, modeGameOver: Boolean) {
+              deathCount = levelDeaths
+            }
+
+            override fun onWin(
+              levelId: Int,
+              deaths: Int,
+              timeSec: Float,
+              ghostJson: String,
+              unlockedSecretId: Int?,
+              gemsBonus: Int,
+              bossDefeated: Boolean,
+            ) {
+              winLevelId = levelId
+            }
+
+            override fun onVibrate(ms: Long) {}
+          },
+      )
+
+    val testLevel =
+      LevelDef(
+        id = 999,
+        world = 1,
+        name = "PHYSICS TEST",
+        width = 960f,
+        spawn = Point2f(60f, 380f),
+        exit = ExitDoor(580f, 388f),
+        solids = listOf(RectBlock(0f, 440f, 960f, 100f)),
+      )
+    engine.loadLevel(testLevel, GameMode.CLASSIC)
+
+    // Let player settle on floor
+    repeat(60) { engine.step(GameEngine.FIXED_DT, idleInput(), GraphicsQuality.MEDIUM) }
+    val st = engine.state!!
+    assertTrue("Player should stand on ground", st.player.onGround)
+    assertEquals(440f - st.player.h, st.player.y, 0.5f)
+
+    // Jump + Double Jump
+    engine.step(GameEngine.FIXED_DT, idleInput(jumpHeld = true, jumpPressedEdge = true), GraphicsQuality.MEDIUM)
+    assertTrue("Jump should launch upward", st.player.vy < -500f)
+    assertTrue(audio.played.contains(SfxType.JUMP))
+
+    repeat(10) { engine.step(GameEngine.FIXED_DT, idleInput(jumpHeld = true), GraphicsQuality.MEDIUM) }
+    engine.step(GameEngine.FIXED_DT, idleInput(jumpHeld = true, jumpPressedEdge = true), GraphicsQuality.MEDIUM)
+    assertTrue("Double jump sound should trigger", audio.played.contains(SfxType.DOUBLE_JUMP))
+
+    // Dash
+    engine.step(GameEngine.FIXED_DT, idleInput(right = true, dashPressedEdge = true), GraphicsQuality.MEDIUM)
+    assertTrue("Dash should boost horizontal speed", st.player.vx > 500f)
+    assertTrue(audio.played.contains(SfxType.DASH))
+
+    // Settle back on ground & Slide
+    repeat(180) { engine.step(GameEngine.FIXED_DT, idleInput(), GraphicsQuality.MEDIUM) }
+    assertTrue("Player should have landed back on floor", st.player.onGround)
+    engine.step(GameEngine.FIXED_DT, idleInput(slideHeld = true), GraphicsQuality.MEDIUM)
+    assertEquals("Slide shrinks hitbox height to 16f", 16f, st.player.h, 0.1f)
+    assertTrue(audio.played.contains(SfxType.SLIDE))
+
+    // Run to exit door
+    repeat(360) {
+      if (!st.won) {
+        engine.step(GameEngine.FIXED_DT, idleInput(right = true), GraphicsQuality.MEDIUM)
+      }
+    }
+    assertTrue("Player should reach exit door", st.won)
+    assertEquals(999, winLevelId)
+    assertEquals(0, deathCount)
+
+    // Verify pure-Kotlin ghost replay serialization & sampling
+    val ghostJson = com.example.game.engine.SmartAiSystem.serializeGhost(st.recordedGhost)
+    assertTrue("Ghost JSON should not be empty", ghostJson.startsWith("["))
+    val parsed = com.example.game.engine.SmartAiSystem.parseGhost(ghostJson)
+    assertEquals(st.recordedGhost.size, parsed.size)
+    assertNotNull(com.example.game.engine.SmartAiSystem.sampleGhost(parsed, 0.5f))
   }
 }

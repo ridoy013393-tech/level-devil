@@ -1,15 +1,9 @@
 package com.example
 
-import android.annotation.SuppressLint
-import android.content.Context
 import android.graphics.Color as AndroidColor
+import android.os.Build
 import android.os.Bundle
-import android.view.View
-import android.webkit.JavascriptInterface
-import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -17,66 +11,90 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.audio.SfxType
+import com.example.ui.*
+import com.example.ui.theme.ObsidianDeep
 import com.example.ui.theme.MyApplicationTheme
-
-private class AndroidSaveBridge(context: Context) {
-  private val prefs = context.getSharedPreferences("level_devil_pro_prefs", Context.MODE_PRIVATE)
-
-  @JavascriptInterface
-  fun loadSave(): String? = prefs.getString("save_json", null)
-
-  @JavascriptInterface
-  fun saveData(json: String) {
-    prefs.edit().putString("save_json", json).apply()
-  }
-}
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge(
-      statusBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#090712")),
-      navigationBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#090712")),
+      statusBarStyle = SystemBarStyle.dark(AndroidColor.BLACK),
+      navigationBarStyle = SystemBarStyle.dark(AndroidColor.BLACK),
     )
+    configureImmersiveFullscreen()
     setContent {
       MyApplicationTheme {
-        LevelDevilGameHost(onExitApp = { finish() })
+        LevelDevilAppRoot(onExitApp = { finish() })
       }
     }
   }
+
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (hasFocus) {
+      applyImmersiveSystemBars()
+    }
+  }
+
+  private fun configureImmersiveFullscreen() {
+    WindowCompat.setDecorFitsSystemWindows(window, false)
+    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      window.attributes =
+        window.attributes.apply {
+          layoutInDisplayCutoutMode =
+            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+    }
+    applyImmersiveSystemBars()
+  }
+
+  private fun applyImmersiveSystemBars() {
+    val controller = WindowInsetsControllerCompat(window, window.decorView)
+    controller.systemBarsBehavior =
+      WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    controller.hide(WindowInsetsCompat.Type.systemBars())
+  }
 }
 
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun LevelDevilGameHost(onExitApp: () -> Unit) {
-  val context = LocalContext.current
+fun LevelDevilAppRoot(
+  onExitApp: () -> Unit,
+  vm: GameViewModel = viewModel(),
+) {
   val lifecycleOwner = LocalLifecycleOwner.current
-  var webViewRef by remember { mutableStateOf<WebView?>(null) }
+  val screen by vm.screen.collectAsStateWithLifecycle()
+  val progress by vm.progress.collectAsStateWithLifecycle()
+  val records by vm.levelRecords.collectAsStateWithLifecycle()
+  val achievements by vm.achievements.collectAsStateWithLifecycle()
+  val settings by vm.settings.collectAsStateWithLifecycle()
+  val session by vm.session.collectAsStateWithLifecycle()
+  val toastMsg by vm.toastMessage.collectAsStateWithLifecycle()
 
-  DisposableEffect(lifecycleOwner, webViewRef) {
+  DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
-      val wv = webViewRef ?: return@LifecycleEventObserver
       when (event) {
-        Lifecycle.Event.ON_PAUSE -> wv.onPause()
-        Lifecycle.Event.ON_RESUME -> wv.onResume()
+        Lifecycle.Event.ON_PAUSE -> vm.onAppPause()
+        Lifecycle.Event.ON_RESUME -> vm.onAppResume()
         else -> Unit
       }
     }
@@ -84,74 +102,160 @@ fun LevelDevilGameHost(onExitApp: () -> Unit) {
     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
   }
 
-  BackHandler {
-    val wv = webViewRef
-    if (wv == null) {
-      onExitApp()
-    } else {
-      wv.evaluateJavascript("window.handleAndroidBack && window.handleAndroidBack()") { result ->
-        if (result == "false" || result == "null") {
-          onExitApp()
-        }
-      }
+  LaunchedEffect(toastMsg) {
+    if (toastMsg != null) {
+      delay(2200)
+      vm.clearToast()
     }
   }
 
-  Box(
-    modifier =
-      Modifier
-        .fillMaxSize()
-        .background(MaterialTheme.colorScheme.background)
-        .windowInsetsPadding(WindowInsets.safeDrawing)
-  ) {
-    AndroidView(
-      modifier = Modifier.fillMaxSize().testTag("game_webview"),
-      factory = { ctx ->
-        WebView(ctx).apply {
-          setBackgroundColor(AndroidColor.parseColor("#090712"))
-          setLayerType(View.LAYER_TYPE_HARDWARE, null)
-          isVerticalScrollBarEnabled = false
-          isHorizontalScrollBarEnabled = false
-          overScrollMode = View.OVER_SCROLL_NEVER
-          isHapticFeedbackEnabled = false
-          isLongClickable = false
-          setOnLongClickListener { true }
+  BackHandler {
+    if (!vm.handleBackPressed()) {
+      onExitApp()
+    }
+  }
 
-          settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            databaseEnabled = true
-            allowFileAccess = true
-            mediaPlaybackRequiresUserGesture = false
-            useWideViewPort = true
-            loadWithOverviewMode = true
-            cacheMode = WebSettings.LOAD_NO_CACHE
-            setSupportZoom(false)
-            builtInZoomControls = false
-            displayZoomControls = false
-          }
+  Box(modifier = Modifier.fillMaxSize().background(ObsidianDeep)) {
+    when (val s = screen) {
+      AppScreen.Splash ->
+        SplashScreen(
+          onFinished = { vm.navigateTo(AppScreen.MainMenu) },
+        )
 
-          addJavascriptInterface(AndroidSaveBridge(ctx), "AndroidBridge")
+      AppScreen.MainMenu ->
+        MainMenuScreen(
+          progress = progress,
+          onPlayContinue = { vm.startContinueClassic() },
+          onOpenModes = {
+            vm.playButtonSfx()
+            vm.navigateTo(AppScreen.ModeSelect)
+          },
+          onOpenWorlds = {
+            vm.playButtonSfx()
+            vm.navigateTo(AppScreen.WorldSelect)
+          },
+          onOpenShop = {
+            vm.playButtonSfx()
+            vm.navigateTo(AppScreen.CharacterShop)
+          },
+          onOpenAchievements = {
+            vm.playButtonSfx()
+            vm.navigateTo(AppScreen.Achievements)
+          },
+          onOpenAudioSettings = {
+            vm.playButtonSfx()
+            vm.navigateTo(AppScreen.AudioSettings)
+          },
+          onOpenGraphicsSettings = {
+            vm.playButtonSfx()
+            vm.navigateTo(AppScreen.GraphicsSettings)
+          },
+          onOpenControlCustomization = {
+            vm.playButtonSfx()
+            vm.navigateTo(AppScreen.ControlCustomization)
+          },
+        )
 
-          webViewClient =
-            object : WebViewClient() {
-              override fun shouldOverrideUrlLoading(
-                view: WebView?,
-                request: WebResourceRequest?,
-              ): Boolean {
-                val url = request?.url?.toString() ?: return true
-                return !url.startsWith("file:///android_asset/")
-              }
-            }
+      AppScreen.ModeSelect ->
+        ModeSelectScreen(
+          progress = progress,
+          todayKey = vm.todayDateKey(),
+          onBack = { vm.handleBackPressed() },
+          onSelectMode = { mode -> vm.startMode(mode) },
+        )
 
-          loadUrl("file:///android_asset/index.html")
-          webViewRef = this
-        }
-      },
-      onRelease = { wv ->
-        wv.stopLoading()
-        wv.destroy()
-      },
-    )
+      AppScreen.WorldSelect ->
+        WorldSelectScreen(
+          progress = progress,
+          records = records,
+          onBack = { vm.handleBackPressed() },
+          onSelectWorld = { worldId ->
+            vm.playButtonSfx()
+            vm.navigateTo(AppScreen.LevelSelect(worldId))
+          },
+          onSelectSecrets = {
+            vm.playButtonSfx()
+            vm.navigateTo(AppScreen.LevelSelect(0))
+          },
+        )
+
+      is AppScreen.LevelSelect ->
+        LevelSelectScreen(
+          worldId = s.worldId,
+          progress = progress,
+          records = records,
+          onBack = { vm.handleBackPressed() },
+          onSelectLevel = { lvlId -> vm.startLevel(lvlId) },
+        )
+
+      AppScreen.CharacterShop ->
+        CharacterShopScreen(
+          progress = progress,
+          onBack = { vm.handleBackPressed() },
+          onBuyOrEquip = { skin -> vm.buyOrEquipSkin(skin) },
+        )
+
+      AppScreen.Achievements ->
+        AchievementsScreen(
+          progress = progress,
+          achievements = achievements,
+          onBack = { vm.handleBackPressed() },
+        )
+
+      AppScreen.AudioSettings ->
+        AudioSettingsScreen(
+          progress = progress,
+          settings = settings,
+          onBack = { vm.handleBackPressed() },
+          onUpdateVolumes = { master, music, sfx -> vm.updateAudioSettings(master, music, sfx) },
+          onTestSfx = { vm.audioEngine.playSfx(SfxType.VICTORY) },
+        )
+
+      AppScreen.GraphicsSettings ->
+        GraphicsSettingsScreen(
+          progress = progress,
+          settings = settings,
+          currentQuality = vm.toGraphicsQuality(settings),
+          onBack = { vm.handleBackPressed() },
+          onUpdateGraphics = { q, ghost -> vm.updateGraphicsSettings(q, ghost) },
+          onResetProgress = { vm.resetAllProgress() },
+        )
+
+      AppScreen.ControlCustomization ->
+        ControlCustomizationScreen(
+          progress = progress,
+          config = vm.toControlConfig(settings),
+          onBack = { vm.handleBackPressed() },
+          onUpdateConfig = { cfg -> vm.updateControlSettings(cfg) },
+        )
+
+      AppScreen.Gameplay ->
+        GameplayScreen(
+          session = session,
+          progress = progress,
+          settings = settings,
+          quality = vm.toGraphicsQuality(settings),
+          controlConfig = vm.toControlConfig(settings),
+          audioEngine = vm.audioEngine,
+          onPauseRequest = { vm.pauseGameplay() },
+          onResume = { vm.resumeGameplay() },
+          onRestart = { vm.restartActiveLevel() },
+          onNextAfterVictory = { vm.nextAfterVictory() },
+          onExitToMenu = { vm.exitGameplayToMenu() },
+          onUpdateAudio = { m, mu, sf -> vm.updateAudioSettings(m, mu, sf) },
+          onEngineDeath = { deaths, over -> vm.onEngineDeath(deaths, over) },
+          onEngineWin = { id, deaths, time, ghost, secId, gems, boss ->
+            vm.onEngineWin(id, deaths, time, ghost, secId, gems, boss)
+          },
+        )
+    }
+
+    toastMsg?.let { msg ->
+      Snackbar(
+        modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
+      ) {
+        Text(msg)
+      }
+    }
   }
 }
