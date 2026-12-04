@@ -88,6 +88,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch {
       settings.collect { s ->
         audioEngine.setVolumes(s.masterVolume, s.musicVolume, s.sfxVolume)
+        if (!s.bgmEnabled) {
+          audioEngine.stopMusic()
+        }
       }
     }
   }
@@ -96,10 +99,25 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     audioEngine.playSfx(SfxType.BUTTON)
   }
 
+  fun playMascotWalkStep(stepIndex: Int) {
+    if (_screen.value != AppScreen.MainMenu) return
+    val rate = if (stepIndex % 2 == 0) 0.94f else 1.08f
+    audioEngine.playSfx(SfxType.RUN, rate = rate, volumeScale = 0.52f)
+  }
+
+  fun playMascotJump() {
+    if (_screen.value != AppScreen.MainMenu) return
+    audioEngine.playSfx(SfxType.JUMP, rate = 1.08f, volumeScale = 0.72f)
+  }
+
   fun navigateTo(target: AppScreen) {
     _screen.value = target
     if (target != AppScreen.Splash && target != AppScreen.Gameplay) {
-      audioEngine.playMusic(MusicTrack.MENU)
+      if (settings.value.bgmEnabled) {
+        audioEngine.playMusic(MusicTrack.MENU)
+      } else {
+        audioEngine.stopMusic()
+      }
     }
   }
 
@@ -207,7 +225,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   private fun launchGameplaySession(newSession: ActiveSessionState) {
     _session.value = newSession
     _screen.value = AppScreen.Gameplay
-    audioEngine.playWorldMusic(newSession.level.world, newSession.level.boss != null)
+    if (settings.value.bgmEnabled) {
+      audioEngine.playWorldMusic(newSession.level.world, newSession.level.boss != null)
+    } else {
+      audioEngine.stopMusic()
+    }
   }
 
   fun pauseGameplay() {
@@ -379,6 +401,23 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
           musicVolume = music.coerceIn(0f, 1f),
           sfxVolume = sfx.coerceIn(0f, 1f),
         )
+      }
+    }
+  }
+
+  fun updateBgmEnabled(enabled: Boolean) {
+    playButtonSfx()
+    viewModelScope.launch {
+      repo.updateSettings { it.copy(bgmEnabled = enabled) }
+    }
+    if (!enabled) {
+      audioEngine.stopMusic()
+    } else {
+      when (_screen.value) {
+        AppScreen.Gameplay ->
+          audioEngine.playWorldMusic(_session.value.level.world, _session.value.level.boss != null)
+        AppScreen.Splash -> Unit
+        else -> audioEngine.playMusic(MusicTrack.MENU)
       }
     }
   }

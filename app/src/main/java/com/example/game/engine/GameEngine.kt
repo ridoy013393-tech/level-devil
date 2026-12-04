@@ -143,6 +143,7 @@ class GameEngine(
     if (p.scaredTimer > 0f) p.scaredTimer = max(0f, p.scaredTimer - dt)
     if (p.teleportCooldown > 0f) p.teleportCooldown = max(0f, p.teleportCooldown - dt)
     if (p.dashCooldown > 0f) p.dashCooldown = max(0f, p.dashCooldown - dt)
+    if (p.jumpTapSfxLockout > 0f) p.jumpTapSfxLockout = max(0f, p.jumpTapSfxLockout - dt)
 
     p.squashX += (1f - p.squashX) * min(1f, dt * 16f)
     p.squashY += (1f - p.squashY) * min(1f, dt * 16f)
@@ -220,7 +221,13 @@ class GameEngine(
       }
     }
 
-    // Horizontal Movement (supports continuous Joystick axis, D-Pad, Reverse Curse & Ice World Friction!)
+    // Horizontal Movement (supports continuous Joystick axis, D-Pad, Reverse Curse, Ice World Friction & 1-step-per-tap SFX)
+    val moveTapEdge = input.leftPressedEdge || input.rightPressedEdge
+    if (moveTapEdge) {
+      p.stepSoundTimer = 0.24f
+      audio.playSfx(SfxType.RUN, rate = 0.94f + (st.animTime % 0.14f))
+    }
+
     if (p.dashTimer > 0f) {
       p.dashTimer = max(0f, p.dashTimer - dt)
       st.afterimages.add(Afterimage(p.x, p.y, p.w, p.h, 0.22f, p.facing))
@@ -237,11 +244,12 @@ class GameEngine(
           p.walkPhase += dt * 18f * abs(axis)
           p.stepSoundTimer -= dt
           if (p.stepSoundTimer <= 0f) {
-            p.stepSoundTimer = 0.22f
-            audio.playSfx(SfxType.RUN, rate = 0.95f + (st.animTime % 0.15f))
+            p.stepSoundTimer = 0.24f
+            audio.playSfx(SfxType.RUN, rate = 0.94f + (st.animTime % 0.14f))
           }
         }
       } else {
+        p.stepSoundTimer = 0f
         val fric =
           if (!p.onGround) AIR_ACCEL * 0.55f
           else if (st.theme.isSlipperyIce) ICE_FRICTION
@@ -289,6 +297,7 @@ class GameEngine(
       }
     }
 
+    var jumpedThisStep = false
     if (p.jumpBuffer > 0f) {
       if (p.coyoteTimer > 0f && p.jumpsRemaining == maxJumps) {
         p.vy = JUMP_VEL * p.gravityDir
@@ -300,7 +309,11 @@ class GameEngine(
         p.squashX = 0.78f
         p.squashY = 1.24f
         spawnParticles(st, p.x + p.w * 0.5f, p.y + p.h, 6, 0xFFD9D4F0.toInt(), 90f, quality)
-        audio.playSfx(SfxType.JUMP)
+        if (p.jumpTapSfxLockout <= 0f) {
+          audio.playSfx(SfxType.JUMP)
+        }
+        p.jumpTapSfxLockout = 0f
+        jumpedThisStep = true
       } else if (controlConfig.doubleJumpEnabled && p.jumpsRemaining > 0) {
         p.vy = DOUBLE_JUMP_VEL * p.gravityDir
         p.jumpBuffer = 0f
@@ -309,8 +322,16 @@ class GameEngine(
         p.squashX = 0.74f
         p.squashY = 1.28f
         spawnParticles(st, p.x + p.w * 0.5f, p.y + p.h * 0.5f, 10, 0xFF00E5FF.toInt(), 120f, quality)
-        audio.playSfx(SfxType.DOUBLE_JUMP)
+        if (p.jumpTapSfxLockout <= 0f) {
+          audio.playSfx(SfxType.DOUBLE_JUMP)
+        }
+        p.jumpTapSfxLockout = 0f
+        jumpedThisStep = true
       }
+    }
+    if (input.jumpPressedEdge && !jumpedThisStep) {
+      audio.playSfx(SfxType.JUMP, rate = 1.24f, volumeScale = 0.65f)
+      p.jumpTapSfxLockout = JUMP_BUFFER_TIME
     }
 
     if (!input.jumpHeld && !autoJumpEdge && !p.jumpCutApplied) {

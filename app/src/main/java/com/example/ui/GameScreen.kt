@@ -44,6 +44,7 @@ fun GameplayScreen(
   onNextAfterVictory: () -> Unit,
   onExitToMenu: () -> Unit,
   onUpdateAudio: (Float, Float, Float) -> Unit,
+  onToggleBgm: (Boolean) -> Unit,
   onUpdateControls: (ControlLayoutConfig) -> Unit,
   onEngineDeath: (Int, Boolean) -> Unit,
   onEngineWin: (Int, Int, Float, String, Int?, Int, Boolean) -> Unit,
@@ -105,6 +106,7 @@ fun GameplayScreen(
           onRestart = onRestart,
           onExitToMenu = onExitToMenu,
           onUpdateAudio = onUpdateAudio,
+          onToggleBgm = onToggleBgm,
           onUpdateControls = onUpdateControls,
         )
       GameplayModal.VICTORY ->
@@ -139,6 +141,7 @@ private fun PauseOverlay(
   onRestart: () -> Unit,
   onExitToMenu: () -> Unit,
   onUpdateAudio: (Float, Float, Float) -> Unit,
+  onToggleBgm: (Boolean) -> Unit,
   onUpdateControls: (ControlLayoutConfig) -> Unit,
 ) {
   var activeTab by remember { mutableStateOf(PauseTab.MAIN) }
@@ -236,6 +239,11 @@ private fun PauseOverlay(
           }
 
           PauseTab.AUDIO -> {
+            CompactPauseSwitch(
+              label = "Background Music (BGM)",
+              checked = settings.bgmEnabled,
+              onCheckedChange = onToggleBgm,
+            )
             CompactPauseSlider("Master (${(settings.masterVolume * 100).toInt()}%)", settings.masterVolume, 0f..1f) {
               onUpdateAudio(it, settings.musicVolume, settings.sfxVolume)
             }

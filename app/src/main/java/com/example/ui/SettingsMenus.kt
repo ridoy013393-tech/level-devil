@@ -30,6 +30,7 @@ fun AudioSettingsScreen(
   settings: GameSettingsEntity,
   onBack: () -> Unit,
   onUpdateVolumes: (Float, Float, Float) -> Unit,
+  onToggleBgm: (Boolean) -> Unit,
   onTestSfx: () -> Unit,
 ) {
   BackHandler(onBack = onBack)
@@ -45,6 +46,32 @@ fun AudioSettingsScreen(
           .verticalScroll(rememberScrollState()),
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+      Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = ObsidianSurface,
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text("Background Music (BGM)", fontWeight = FontWeight.Bold, color = TextLight, fontSize = 14.sp)
+            Text(
+              if (settings.bgmEnabled) "Menu & World music enabled" else "Off by default — only walking, jump & gameplay SFX play",
+              fontSize = 11.sp,
+              color = TextLight.copy(alpha = 0.68f),
+            )
+          }
+          Switch(
+            checked = settings.bgmEnabled,
+            onCheckedChange = onToggleBgm,
+            modifier = Modifier.testTag("bgm_toggle_switch"),
+          )
+        }
+      }
+
       VolumeSliderCard(
         title = "Master Volume",
         value = settings.masterVolume,
@@ -58,7 +85,7 @@ fun AudioSettingsScreen(
         onValueChange = { onUpdateVolumes(settings.masterVolume, it, settings.sfxVolume) },
       )
       VolumeSliderCard(
-        title = "SFX Volume (Jump, Traps, Lasers, Doors)",
+        title = "SFX Volume (Walk, Jump, Traps, Doors)",
         value = settings.sfxVolume,
         testTag = "sfx_volume_slider",
         onValueChange = { onUpdateVolumes(settings.masterVolume, settings.musicVolume, it) },

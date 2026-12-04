@@ -37,6 +37,8 @@ data class InputSnapshot(
   val dashPressedEdge: Boolean,
   val slideHeld: Boolean,
   val moveAxis: Float = (if (right) 1f else 0f) - (if (left) 1f else 0f),
+  val leftPressedEdge: Boolean = false,
+  val rightPressedEdge: Boolean = false,
 )
 
 class TouchController {
@@ -63,9 +65,14 @@ class TouchController {
   private var joyKnobX = 0f
   private var joyKnobY = 0f
   @Volatile private var joyAxisX = 0f
+  private var joyDirState = 0
 
+  private var prevLeft = false
+  private var prevRight = false
   private var prevJump = false
   private var prevDash = false
+  private var leftEdgeQueued = false
+  private var rightEdgeQueued = false
   private var jumpEdgeQueued = false
   private var dashEdgeQueued = false
 
@@ -263,6 +270,7 @@ class TouchController {
           joyKnobX = 0f
           joyKnobY = 0f
           joyAxisX = 0f
+          joyDirState = 0
         }
         for (box in buttons.values) {
           box.pointers.remove(pid)
@@ -276,6 +284,7 @@ class TouchController {
     return true
   }
 
+  @Synchronized
   private fun updateJoystickVector(x: Float, y: Float) {
     val dx = x - joyCenter.x
     val dy = y - joyCenter.y
@@ -290,6 +299,17 @@ class TouchController {
     }
     val normX = (joyKnobX / maxDist).coerceIn(-1f, 1f)
     joyAxisX = if (abs(normX) < 0.14f) 0f else normX
+    val newDir =
+      when {
+        joyAxisX < -0.14f -> -1
+        joyAxisX > 0.14f -> 1
+        else -> 0
+      }
+    if (newDir != joyDirState) {
+      if (newDir == -1) leftEdgeQueued = true
+      if (newDir == 1) rightEdgeQueued = true
+      joyDirState = newDir
+    }
   }
 
   private fun assignPointer(pid: Int, x: Float, y: Float, triggerHudTap: Boolean) {
@@ -338,10 +358,16 @@ class TouchController {
     for (box in buttons.values) {
       box.pressed = box.visible && box.pointers.isNotEmpty()
     }
+    val l = buttons[ControlButtonId.LEFT]?.pressed == true
+    val r = buttons[ControlButtonId.RIGHT]?.pressed == true
     val j = buttons[ControlButtonId.JUMP]?.pressed == true
     val d = buttons[ControlButtonId.DASH]?.pressed == true
+    if (l && !prevLeft) leftEdgeQueued = true
+    if (r && !prevRight) rightEdgeQueued = true
     if (j && !prevJump) jumpEdgeQueued = true
     if (d && !prevDash) dashEdgeQueued = true
+    prevLeft = l
+    prevRight = r
     prevJump = j
     prevDash = d
   }
@@ -352,13 +378,18 @@ class TouchController {
     joyKnobX = 0f
     joyKnobY = 0f
     joyAxisX = 0f
+    joyDirState = 0
     for (box in buttons.values) {
       box.pointers.clear()
       box.pressed = false
       box.pressAnim = 0f
     }
+    prevLeft = false
+    prevRight = false
     prevJump = false
     prevDash = false
+    leftEdgeQueued = false
+    rightEdgeQueued = false
     jumpEdgeQueued = false
     dashEdgeQueued = false
   }
@@ -379,7 +410,11 @@ class TouchController {
         dashPressedEdge = dashEdgeQueued && config.dashEnabled,
         slideHeld = buttons[ControlButtonId.SLIDE]?.pressed == true && config.slideEnabled,
         moveAxis = axis,
+        leftPressedEdge = leftEdgeQueued,
+        rightPressedEdge = rightEdgeQueued,
       )
+    leftEdgeQueued = false
+    rightEdgeQueued = false
     jumpEdgeQueued = false
     dashEdgeQueued = false
     return snap

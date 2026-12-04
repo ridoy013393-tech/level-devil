@@ -136,6 +136,7 @@ data class PlayerState(
   var squashY: Float = 1f,
   var walkPhase: Float = 0f,
   var stepSoundTimer: Float = 0f,
+  var jumpTapSfxLockout: Float = 0f,
   var blinkTimer: Float = 2.4f,
   var scaredTimer: Float = 0f,
   var teleportCooldown: Float = 0f,

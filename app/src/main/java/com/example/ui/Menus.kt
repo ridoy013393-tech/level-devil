@@ -26,12 +26,18 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.db.LevelRecordEntity
 import com.example.data.db.PlayerProgressEntity
 import com.example.game.levels.LevelCatalog
@@ -39,7 +45,204 @@ import com.example.game.model.CharacterSkin
 import com.example.game.model.SkinCatalog
 import com.example.game.model.WorldTheme
 import com.example.ui.theme.*
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.sin
 import kotlinx.coroutines.delay
+
+private fun DrawScope.drawCartoonDevil(
+  skin: CharacterSkin,
+  cx: Float,
+  bottomY: Float,
+  charSize: Float,
+  facing: Int = 1,
+  walkPhase: Float = 0f,
+  isAirborne: Boolean = false,
+  isBlinking: Boolean = false,
+) {
+  val bodyW = charSize * 0.66f
+  val bodyH = charSize * 0.60f
+  val stride = if (isAirborne) 0.35f else sin(walkPhase)
+  val bounce = if (isAirborne) 0f else abs(sin(walkPhase)) * (charSize * 0.055f)
+  val bodyLeft = cx - bodyW * 0.5f
+  val bodyTop = bottomY - charSize * 0.19f - bodyH - bounce
+  val bodyBottom = bodyTop + bodyH
+  val limbColor = Color(skin.bodyColorBottom)
+  val topColor = Color(skin.bodyColorTop)
+  val borderColor = Color(skin.borderColor)
+  val hornColor = Color(skin.hornColor)
+  val dir = facing.toFloat()
+
+  // 1. Wagging cartoon devil tail
+  val tailWag = sin(walkPhase * 1.4f) * charSize * 0.06f
+  val tailStartX = cx - dir * bodyW * 0.42f
+  val tailStartY = bodyBottom - bodyH * 0.28f
+  val tailMidX = tailStartX - dir * bodyW * 0.36f
+  val tailMidY = tailStartY - bodyH * 0.14f + tailWag
+  val tailTipX = tailStartX - dir * bodyW * 0.50f
+  val tailTipY = tailStartY - bodyH * 0.34f + tailWag
+  val tailPath =
+    Path().apply {
+      moveTo(tailStartX, tailStartY)
+      quadraticTo(tailMidX, tailMidY + bodyH * 0.12f, tailTipX, tailTipY)
+    }
+  drawPath(tailPath, color = limbColor, style = Stroke(width = charSize * 0.065f, cap = StrokeCap.Round))
+  val arrowPath =
+    Path().apply {
+      moveTo(tailTipX - dir * charSize * 0.08f, tailTipY - charSize * 0.05f)
+      lineTo(tailTipX + dir * charSize * 0.03f, tailTipY - charSize * 0.02f)
+      lineTo(tailTipX - dir * charSize * 0.01f, tailTipY + charSize * 0.08f)
+      close()
+    }
+  drawPath(arrowPath, color = hornColor)
+
+  // 2. Back cartoon arm
+  val backArmAngle = -stride * charSize * 0.14f
+  val backShoulderX = cx - dir * bodyW * 0.34f
+  val backShoulderY = bodyTop + bodyH * 0.56f
+  val backHandX = backShoulderX - dir * charSize * 0.08f + backArmAngle
+  val backHandY = if (isAirborne) backShoulderY - charSize * 0.14f else backShoulderY + charSize * 0.15f
+  drawLine(
+    color = limbColor,
+    start = Offset(backShoulderX, backShoulderY),
+    end = Offset(backHandX, backHandY),
+    strokeWidth = charSize * 0.08f,
+    cap = StrokeCap.Round,
+  )
+  drawCircle(color = topColor, radius = charSize * 0.055f, center = Offset(backHandX, backHandY))
+
+  // 3. Cartoon walking legs + cute little boots
+  val legSwing = stride * charSize * 0.16f
+  val leftLift = if (isAirborne) charSize * 0.06f else (-stride).coerceAtLeast(0f) * charSize * 0.07f
+  val rightLift = if (isAirborne) charSize * 0.04f else stride.coerceAtLeast(0f) * charSize * 0.07f
+  val hipY = bodyBottom - charSize * 0.03f
+  val footA_X = cx - bodyW * 0.19f - legSwing
+  val footA_Y = bottomY - charSize * 0.035f - leftLift
+  val footB_X = cx + bodyW * 0.19f + legSwing
+  val footB_Y = bottomY - charSize * 0.035f - rightLift
+
+  drawLine(
+    color = limbColor,
+    start = Offset(cx - bodyW * 0.17f, hipY),
+    end = Offset(footA_X, footA_Y),
+    strokeWidth = charSize * 0.095f,
+    cap = StrokeCap.Round,
+  )
+  drawLine(
+    color = limbColor,
+    start = Offset(cx + bodyW * 0.17f, hipY),
+    end = Offset(footB_X, footB_Y),
+    strokeWidth = charSize * 0.095f,
+    cap = StrokeCap.Round,
+  )
+  // Cute boots
+  val bootW = charSize * 0.14f
+  val bootH = charSize * 0.075f
+  drawRoundRect(
+    color = borderColor,
+    topLeft = Offset(footA_X - bootW * 0.45f + dir * bootW * 0.12f, footA_Y - bootH * 0.4f),
+    size = Size(bootW, bootH),
+    cornerRadius = CornerRadius(bootH * 0.5f, bootH * 0.5f),
+  )
+  drawRoundRect(
+    color = borderColor,
+    topLeft = Offset(footB_X - bootW * 0.45f + dir * bootW * 0.12f, footB_Y - bootH * 0.4f),
+    size = Size(bootW, bootH),
+    cornerRadius = CornerRadius(bootH * 0.5f, bootH * 0.5f),
+  )
+
+  // 4. Curved Cartoon Devil Horns
+  val leftHorn =
+    Path().apply {
+      moveTo(bodyLeft + bodyW * 0.16f, bodyTop + bodyH * 0.10f)
+      quadraticTo(bodyLeft - bodyW * 0.02f, bodyTop - bodyH * 0.18f, bodyLeft + bodyW * 0.06f, bodyTop - bodyH * 0.34f)
+      quadraticTo(bodyLeft + bodyW * 0.24f, bodyTop - bodyH * 0.16f, bodyLeft + bodyW * 0.34f, bodyTop + bodyH * 0.04f)
+      close()
+    }
+  val rightHorn =
+    Path().apply {
+      moveTo(bodyLeft + bodyW * 0.84f, bodyTop + bodyH * 0.10f)
+      quadraticTo(bodyLeft + bodyW * 1.02f, bodyTop - bodyH * 0.18f, bodyLeft + bodyW * 0.94f, bodyTop - bodyH * 0.34f)
+      quadraticTo(bodyLeft + bodyW * 0.76f, bodyTop - bodyH * 0.16f, bodyLeft + bodyW * 0.66f, bodyTop + bodyH * 0.04f)
+      close()
+    }
+  drawPath(leftHorn, hornColor)
+  drawPath(rightHorn, hornColor)
+
+  // 5. Rounded Chibi Cartoon Body + Outline + Glossy Highlight
+  drawRoundRect(
+    brush = Brush.verticalGradient(listOf(topColor, limbColor), startY = bodyTop, endY = bodyBottom),
+    topLeft = Offset(bodyLeft, bodyTop),
+    size = Size(bodyW, bodyH),
+    cornerRadius = CornerRadius(bodyW * 0.32f, bodyW * 0.32f),
+  )
+  drawRoundRect(
+    color = borderColor,
+    topLeft = Offset(bodyLeft, bodyTop),
+    size = Size(bodyW, bodyH),
+    cornerRadius = CornerRadius(bodyW * 0.32f, bodyW * 0.32f),
+    style = Stroke(width = (charSize * 0.036f).coerceAtLeast(1.4f)),
+  )
+  drawOval(
+    color = Color.White.copy(alpha = 0.18f),
+    topLeft = Offset(bodyLeft + bodyW * 0.16f, bodyTop + bodyH * 0.09f),
+    size = Size(bodyW * 0.30f, bodyH * 0.14f),
+  )
+
+  // 6. Big Expressive Cartoon Eyes & Mouth
+  val lookOff = dir * bodyW * 0.07f
+  val eyeY = bodyTop + bodyH * 0.43f
+  val leftEyeX = cx - bodyW * 0.18f + lookOff
+  val rightEyeX = cx + bodyW * 0.18f + lookOff
+  val eyeColor = Color(skin.eyeColor)
+
+  if (isBlinking) {
+    val lineW = bodyW * 0.16f
+    drawLine(eyeColor, Offset(leftEyeX - lineW * 0.5f, eyeY), Offset(leftEyeX + lineW * 0.5f, eyeY), strokeWidth = charSize * 0.045f, cap = StrokeCap.Round)
+    drawLine(eyeColor, Offset(rightEyeX - lineW * 0.5f, eyeY), Offset(rightEyeX + lineW * 0.5f, eyeY), strokeWidth = charSize * 0.045f, cap = StrokeCap.Round)
+  } else {
+    val eyeR = bodyW * 0.125f
+    drawCircle(eyeColor, radius = eyeR, center = Offset(leftEyeX, eyeY))
+    drawCircle(eyeColor, radius = eyeR, center = Offset(rightEyeX, eyeY))
+    val pupilR = eyeR * 0.52f
+    val pupilOff = dir * eyeR * 0.24f
+    drawCircle(Color(0xFF140B1C), radius = pupilR, center = Offset(leftEyeX + pupilOff, eyeY))
+    drawCircle(Color(0xFF140B1C), radius = pupilR, center = Offset(rightEyeX + pupilOff, eyeY))
+    drawCircle(Color.White, radius = pupilR * 0.42f, center = Offset(leftEyeX + pupilOff - pupilR * 0.28f, eyeY - pupilR * 0.34f))
+    drawCircle(Color.White, radius = pupilR * 0.42f, center = Offset(rightEyeX + pupilOff - pupilR * 0.28f, eyeY - pupilR * 0.34f))
+  }
+
+  // Cute cartoon smile / surprised 'O' when jumping
+  val mouthCx = cx + lookOff * 1.1f
+  val mouthCy = bodyTop + bodyH * 0.67f
+  if (isAirborne) {
+    drawCircle(Color(0xFF140B1C), radius = bodyW * 0.075f, center = Offset(mouthCx, mouthCy))
+  } else {
+    val smilePath =
+      Path().apply {
+        moveTo(mouthCx - bodyW * 0.13f, mouthCy - bodyH * 0.02f)
+        quadraticTo(mouthCx, mouthCy + bodyH * 0.10f, mouthCx + bodyW * 0.13f, mouthCy - bodyH * 0.02f)
+      }
+    drawPath(smilePath, color = Color(0xFF140B1C), style = Stroke(width = (charSize * 0.038f).coerceAtLeast(1.5f), cap = StrokeCap.Round))
+  }
+
+  // 7. Front swinging cartoon arm
+  val frontArmSwing = stride * charSize * 0.14f
+  val frontShoulderX = cx + dir * bodyW * 0.26f
+  val frontShoulderY = bodyTop + bodyH * 0.58f
+  val frontHandX = frontShoulderX + dir * charSize * 0.05f + frontArmSwing
+  val frontHandY = if (isAirborne) frontShoulderY - charSize * 0.15f else frontShoulderY + charSize * 0.14f
+  drawLine(
+    color = topColor,
+    start = Offset(frontShoulderX, frontShoulderY),
+    end = Offset(frontHandX, frontHandY),
+    strokeWidth = charSize * 0.085f,
+    cap = StrokeCap.Round,
+  )
+  drawCircle(color = hornColor, radius = charSize * 0.058f, center = Offset(frontHandX, frontHandY))
+}
 
 @Composable
 fun DevilCharacterPreview(
@@ -48,46 +251,196 @@ fun DevilCharacterPreview(
   bobOffset: Float = 0f,
 ) {
   Canvas(modifier = modifier) {
-    val w = size.width
-    val h = size.height
-    val bodyW = w * 0.62f
-    val bodyH = h * 0.62f
-    val left = (w - bodyW) * 0.5f
-    val top = (h - bodyH) * 0.56f + bobOffset
-
-    // Horns
-    val hornPaint = Color(skin.hornColor)
-    val leftHorn =
-      Path().apply {
-        moveTo(left + bodyW * 0.16f, top + 2f)
-        lineTo(left + bodyW * 0.04f, top - bodyH * 0.28f)
-        lineTo(left + bodyW * 0.34f, top + 2f)
-        close()
-      }
-    val rightHorn =
-      Path().apply {
-        moveTo(left + bodyW * 0.66f, top + 2f)
-        lineTo(left + bodyW * 0.96f, top - bodyH * 0.28f)
-        lineTo(left + bodyW * 0.84f, top + 2f)
-        close()
-      }
-    drawPath(leftHorn, hornPaint)
-    drawPath(rightHorn, hornPaint)
-
-    // Body gradient
-    drawRoundRect(
-      brush = Brush.verticalGradient(listOf(Color(skin.bodyColorTop), Color(skin.bodyColorBottom))),
-      topLeft = Offset(left, top),
-      size = Size(bodyW, bodyH),
-      cornerRadius = CornerRadius(bodyW * 0.22f, bodyW * 0.22f),
+    val charSize = minOf(size.width, size.height) * 0.80f
+    drawCartoonDevil(
+      skin = skin,
+      cx = size.width * 0.5f,
+      bottomY = size.height * 0.88f + bobOffset,
+      charSize = charSize,
+      facing = 1,
+      walkPhase = 0f,
+      isAirborne = false,
+      isBlinking = false,
     )
+  }
+}
 
-    // Glowing eyes
-    val eyeColor = Color(skin.eyeColor)
-    drawCircle(eyeColor, radius = bodyW * 0.09f, center = Offset(left + bodyW * 0.38f, top + bodyH * 0.44f))
-    drawCircle(eyeColor, radius = bodyW * 0.09f, center = Offset(left + bodyW * 0.72f, top + bodyH * 0.44f))
-    drawCircle(Color(0xFF140B1C), radius = bodyW * 0.042f, center = Offset(left + bodyW * 0.40f, top + bodyH * 0.44f))
-    drawCircle(Color(0xFF140B1C), radius = bodyW * 0.042f, center = Offset(left + bodyW * 0.74f, top + bodyH * 0.44f))
+private data class MiniDustPuff(
+  var xNorm: Float,
+  var yOffset: Float,
+  var vx: Float,
+  var vy: Float,
+  var life: Float,
+)
+
+@Composable
+fun CartoonWalkingStage(
+  skin: CharacterSkin,
+  onWalkStep: (Int) -> Unit,
+  onJumpTap: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val lifecycleOwner = LocalLifecycleOwner.current
+  var isResumed by remember { mutableStateOf(true) }
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      when (event) {
+        Lifecycle.Event.ON_RESUME -> isResumed = true
+        Lifecycle.Event.ON_PAUSE -> isResumed = false
+        else -> Unit
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
+  val onWalkStepLatest by rememberUpdatedState(onWalkStep)
+  var posNorm by remember { mutableFloatStateOf(0.28f) }
+  var facing by remember { mutableIntStateOf(1) }
+  var walkPhase by remember { mutableFloatStateOf(0f) }
+  var hopY by remember { mutableFloatStateOf(0f) }
+  var hopVel by remember { mutableFloatStateOf(0f) }
+  var blinkTimer by remember { mutableFloatStateOf(2.1f) }
+  val puffs = remember { mutableStateListOf<MiniDustPuff>() }
+
+  LaunchedEffect(isResumed) {
+    if (!isResumed) return@LaunchedEffect
+    var lastNs = 0L
+    var lastStepIdx = floor(walkPhase / PI).toInt()
+    while (true) {
+      withFrameNanos { nowNs ->
+        val dt = if (lastNs == 0L) 0.016f else ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+        lastNs = nowNs
+
+        posNorm += facing * 0.24f * dt
+        if (posNorm >= 0.80f) {
+          posNorm = 0.80f
+          facing = -1
+        } else if (posNorm <= 0.20f) {
+          posNorm = 0.20f
+          facing = 1
+        }
+
+        walkPhase += dt * 10.5f
+
+        if (hopY > 0f || hopVel > 0f) {
+          hopY += hopVel * dt
+          hopVel -= 580f * dt
+          if (hopY <= 0f) {
+            hopY = 0f
+            hopVel = 0f
+            puffs.add(MiniDustPuff(posNorm - 0.04f, 0f, -0.10f, 18f, 0.34f))
+            puffs.add(MiniDustPuff(posNorm + 0.04f, 0f, 0.10f, 18f, 0.34f))
+            onWalkStepLatest(lastStepIdx + 1)
+          }
+        }
+
+        val stepIdx = floor(walkPhase / PI).toInt()
+        if (stepIdx != lastStepIdx) {
+          lastStepIdx = stepIdx
+          if (hopY <= 1f) {
+            puffs.add(MiniDustPuff(posNorm - facing * 0.03f, 0f, -facing * 0.12f, 14f, 0.28f))
+            onWalkStepLatest(stepIdx)
+          }
+        }
+
+        blinkTimer -= dt
+        if (blinkTimer <= -0.14f) {
+          blinkTimer = 2.4f + ((walkPhase % 1.8f))
+        }
+
+        val it = puffs.listIterator()
+        while (it.hasNext()) {
+          val pf = it.next()
+          pf.life -= dt
+          if (pf.life <= 0f) {
+            it.remove()
+          } else {
+            pf.xNorm += pf.vx * dt
+            pf.yOffset += pf.vy * dt
+          }
+        }
+      }
+    }
+  }
+
+  Surface(
+    modifier =
+      modifier
+        .clip(RoundedCornerShape(18.dp))
+        .clickable {
+          if (hopY <= 2f) {
+            hopVel = 185f
+            onJumpTap()
+          }
+        }
+        .testTag("home_walking_stage"),
+    shape = RoundedCornerShape(18.dp),
+    color = Color(0xFF150E28),
+    border = BorderStroke(1.2.dp, DevilCrimson.copy(alpha = 0.45f)),
+  ) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+      val w = size.width
+      val h = size.height
+      val groundY = h * 0.78f
+
+      // Sky gradient
+      drawRect(
+        brush = Brush.verticalGradient(listOf(Color(0xFF21123B), Color(0xFF140C24))),
+        size = Size(w, groundY),
+      )
+
+      // Twinkling cartoon stars + crescent moon
+      drawCircle(Color(0xFFFFE599).copy(alpha = 0.85f), radius = minOf(w, h) * 0.075f, center = Offset(w * 0.80f, h * 0.22f))
+      drawCircle(Color(0xFF21123B), radius = minOf(w, h) * 0.062f, center = Offset(w * 0.83f, h * 0.20f))
+      drawCircle(Color.White.copy(alpha = 0.55f), radius = 1.6.dp.toPx(), center = Offset(w * 0.18f, h * 0.20f))
+      drawCircle(Color.White.copy(alpha = 0.42f), radius = 1.3.dp.toPx(), center = Offset(w * 0.44f, h * 0.14f))
+      drawCircle(Color.White.copy(alpha = 0.50f), radius = 1.5.dp.toPx(), center = Offset(w * 0.62f, h * 0.28f))
+
+      // Mini platform ground + neon edge trim
+      drawRect(
+        color = Color(0xFF2B1C47),
+        topLeft = Offset(0f, groundY),
+        size = Size(w, h - groundY),
+      )
+      drawRect(
+        color = DevilCrimson,
+        topLeft = Offset(0f, groundY),
+        size = Size(w, 3.dp.toPx()),
+      )
+
+      // Shadow under cartoon hero
+      val charX = w * posNorm
+      val shadowScale = (1f - (hopY / 50f)).coerceIn(0.45f, 1f)
+      drawOval(
+        color = Color.Black.copy(alpha = 0.42f * shadowScale),
+        topLeft = Offset(charX - 14.dp.toPx() * shadowScale, groundY - 2.dp.toPx()),
+        size = Size(28.dp.toPx() * shadowScale, 5.dp.toPx()),
+      )
+
+      // Step dust puffs
+      for (pf in puffs) {
+        val alpha = (pf.life / 0.34f).coerceIn(0f, 1f)
+        drawCircle(
+          color = Color(0xFFD9CFFF).copy(alpha = alpha * 0.65f),
+          radius = 3.2.dp.toPx() * alpha,
+          center = Offset(w * pf.xNorm, groundY - 3.dp.toPx() - pf.yOffset),
+        )
+      }
+
+      // Small cute walking cartoon character
+      val charSize = (h * 0.43f).coerceIn(34.dp.toPx(), 48.dp.toPx())
+      drawCartoonDevil(
+        skin = skin,
+        cx = charX,
+        bottomY = groundY - hopY,
+        charSize = charSize,
+        facing = facing,
+        walkPhase = walkPhase,
+        isAirborne = hopY > 2f,
+        isBlinking = blinkTimer < 0f,
+      )
+    }
   }
 }
 
@@ -209,6 +562,8 @@ fun SplashScreen(onFinished: () -> Unit) {
 fun MainMenuScreen(
   progress: PlayerProgressEntity,
   onPlayContinue: () -> Unit,
+  onMascotWalkStep: (Int) -> Unit = {},
+  onMascotJump: () -> Unit = {},
   onOpenModes: () -> Unit,
   onOpenWorlds: () -> Unit,
   onOpenShop: () -> Unit,
@@ -218,12 +573,6 @@ fun MainMenuScreen(
   onOpenControlCustomization: () -> Unit,
 ) {
   val activeSkin = remember(progress.selectedSkinId) { SkinCatalog.findById(progress.selectedSkinId) }
-  val bob by rememberInfiniteTransition(label = "menu_bob").animateFloat(
-    initialValue = -5f,
-    targetValue = 5f,
-    animationSpec = infiniteRepeatable(tween(900, easing = FastOutSlowInEasing), RepeatMode.Reverse),
-    label = "mascot_bob",
-  )
 
   Box(
     modifier =
@@ -273,7 +622,7 @@ fun MainMenuScreen(
         horizontalArrangement = Arrangement.spacedBy(20.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        // Left Branding + Primary Play CTA
+        // Left Branding + Cartoon Walking Mini Stage + Primary Play CTA
         Surface(
           modifier = Modifier.weight(1.05f).fillMaxHeight(),
           shape = RoundedCornerShape(22.dp),
@@ -281,20 +630,16 @@ fun MainMenuScreen(
           border = BorderStroke(1.dp, DevilCrimson.copy(alpha = 0.45f)),
         ) {
           Row(
-            modifier = Modifier.fillMaxSize().padding(18.dp),
+            modifier = Modifier.fillMaxSize().padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
           ) {
-            Box(
-              modifier =
-                Modifier
-                  .size(86.dp)
-                  .clip(CircleShape)
-                  .background(Color(0xFF21163A)),
-              contentAlignment = Alignment.Center,
-            ) {
-              DevilCharacterPreview(skin = activeSkin, modifier = Modifier.size(72.dp), bobOffset = bob)
-            }
+            CartoonWalkingStage(
+              skin = activeSkin,
+              onWalkStep = onMascotWalkStep,
+              onJumpTap = onMascotJump,
+              modifier = Modifier.width(124.dp).heightIn(min = 96.dp, max = 148.dp).fillMaxHeight(0.86f),
+            )
 
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
               Text(

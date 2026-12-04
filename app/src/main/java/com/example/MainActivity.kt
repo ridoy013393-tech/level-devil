@@ -126,6 +126,8 @@ fun LevelDevilAppRoot(
         MainMenuScreen(
           progress = progress,
           onPlayContinue = { vm.startContinueClassic() },
+          onMascotWalkStep = { step -> vm.playMascotWalkStep(step) },
+          onMascotJump = { vm.playMascotJump() },
           onOpenModes = {
             vm.playButtonSfx()
             vm.navigateTo(AppScreen.ModeSelect)
@@ -208,6 +210,7 @@ fun LevelDevilAppRoot(
           settings = settings,
           onBack = { vm.handleBackPressed() },
           onUpdateVolumes = { master, music, sfx -> vm.updateAudioSettings(master, music, sfx) },
+          onToggleBgm = { vm.updateBgmEnabled(it) },
           onTestSfx = { vm.audioEngine.playSfx(SfxType.VICTORY) },
         )
 
@@ -246,6 +249,7 @@ fun LevelDevilAppRoot(
           onNextAfterVictory = { vm.nextAfterVictory() },
           onExitToMenu = { vm.exitGameplayToMenu() },
           onUpdateAudio = { m, mu, sf -> vm.updateAudioSettings(m, mu, sf) },
+          onToggleBgm = { vm.updateBgmEnabled(it) },
           onUpdateControls = { cfg -> vm.updateControlSettings(cfg) },
           onEngineDeath = { deaths, over -> vm.onEngineDeath(deaths, over) },
           onEngineWin = { id, deaths, time, ghost, secId, gems, boss ->

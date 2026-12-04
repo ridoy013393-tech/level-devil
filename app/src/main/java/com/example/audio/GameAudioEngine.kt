@@ -44,6 +44,9 @@ enum class MusicTrack {
 
 interface GameAudioSink {
   fun playSfx(type: SfxType, rate: Float = 1f)
+  fun playSfx(type: SfxType, rate: Float, volumeScale: Float) {
+    playSfx(type, rate)
+  }
 }
 
 class GameAudioEngine(context: Context) : GameAudioSink {
@@ -98,7 +101,11 @@ class GameAudioEngine(context: Context) : GameAudioSink {
   }
 
   override fun playSfx(type: SfxType, rate: Float) {
-    val vol = (masterVol * sfxVol).coerceIn(0f, 1f)
+    playSfx(type, rate, 1f)
+  }
+
+  override fun playSfx(type: SfxType, rate: Float, volumeScale: Float) {
+    val vol = (masterVol * sfxVol * volumeScale).coerceIn(0f, 1f)
     if (vol <= 0.01f) return
     val id = soundIds[type] ?: return
     soundPool.play(id, vol, vol, 1, 0, rate)

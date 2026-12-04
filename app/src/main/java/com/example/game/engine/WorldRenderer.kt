@@ -494,69 +494,171 @@ class WorldRenderer {
     val hw = w * 0.5f
     val hh = h
     val alpha = if (isGhost) 95 else 255
+    val dir = facing.toFloat()
+    val stride = if (isSliding) 0f else sin(walkPhase)
+    val bob = if (isSliding) 0f else abs(stride) * 1.4f
+    val bodyTop = -hh - bob
+    val bodyBottom = if (isSliding) -1.5f else -4.5f - bob
+    val bodyH = bodyBottom - bodyTop
 
-    // Animated little walking legs
-    if (!isSliding) {
-      val legOff = sin(walkPhase) * 4f
-      paint.color = skin.bodyColorBottom
+    // 1. Wagging cartoon devil tail
+    if (!isGhost) {
+      val wag = sin(animTime * 9f) * 2.2f
+      strokePaint.color = skin.bodyColorBottom
+      strokePaint.strokeWidth = 2.4f
+      strokePaint.strokeCap = Paint.Cap.ROUND
+      path.reset()
+      path.moveTo(-dir * (hw - 2f), bodyBottom - 6f)
+      path.quadTo(-dir * (hw + 7f), bodyBottom - 8f + wag, -dir * (hw + 9f), bodyBottom - 14f + wag)
+      canvas.drawPath(path, strokePaint)
+      paint.color = skin.hornColor
       paint.alpha = alpha
-      canvas.drawRect(-7f, -4f + legOff.coerceAtMost(0f), -2f, 2f, paint)
-      canvas.drawRect(2f, -4f - legOff.coerceAtLeast(0f), 7f, 2f, paint)
+      path.reset()
+      path.moveTo(-dir * (hw + 12f), bodyBottom - 16f + wag)
+      path.lineTo(-dir * (hw + 7f), bodyBottom - 14.5f + wag)
+      path.lineTo(-dir * (hw + 9.5f), bodyBottom - 10.5f + wag)
+      path.close()
+      canvas.drawPath(path, paint)
     }
 
-    // Devil Horns
+    // 2. Back cartoon arm + round mitten
+    if (!isSliding) {
+      val backHandX = -dir * (hw + 2.5f) - stride * 4.5f
+      val backHandY = bodyTop + bodyH * 0.66f
+      strokePaint.color = skin.bodyColorBottom
+      strokePaint.alpha = alpha
+      strokePaint.strokeWidth = 3f
+      strokePaint.strokeCap = Paint.Cap.ROUND
+      canvas.drawLine(-dir * (hw - 3f), bodyTop + bodyH * 0.55f, backHandX, backHandY, strokePaint)
+      paint.color = skin.bodyColorTop
+      paint.alpha = alpha
+      canvas.drawCircle(backHandX, backHandY, 2.2f, paint)
+    }
+
+    // 3. Cartoon legs & little boots
+    if (!isSliding) {
+      val swing = stride * 5.2f
+      val leftLift = (-stride).coerceAtLeast(0f) * 2.8f
+      val rightLift = stride.coerceAtLeast(0f) * 2.8f
+      val footAX = -4.5f - swing
+      val footAY = -1.2f - leftLift
+      val footBX = 4.5f + swing
+      val footBY = -1.2f - rightLift
+
+      strokePaint.color = skin.bodyColorBottom
+      strokePaint.alpha = alpha
+      strokePaint.strokeWidth = 3.6f
+      strokePaint.strokeCap = Paint.Cap.ROUND
+      canvas.drawLine(-3.8f, bodyBottom + 1f, footAX, footAY, strokePaint)
+      canvas.drawLine(3.8f, bodyBottom + 1f, footBX, footBY, strokePaint)
+
+      paint.color = if (isGhost) 0x8800E5FF.toInt() else skin.borderColor
+      paint.alpha = alpha
+      rect.set(footAX - 2.4f + dir * 0.8f, footAY - 1.6f, footAX + 3.2f + dir * 0.8f, footAY + 1.6f)
+      canvas.drawRoundRect(rect, 1.6f, 1.6f, paint)
+      rect.set(footBX - 2.4f + dir * 0.8f, footBY - 1.6f, footBX + 3.2f + dir * 0.8f, footBY + 1.6f)
+      canvas.drawRoundRect(rect, 1.6f, 1.6f, paint)
+      strokePaint.strokeCap = Paint.Cap.BUTT
+    }
+
+    // 4. Curved Cartoon Devil Horns
     paint.color = skin.hornColor
     paint.alpha = alpha
     path.reset()
-    path.moveTo(-hw + 3f, -hh + 3f)
-    path.lineTo(-hw + 1f, -hh - 8f)
-    path.lineTo(-hw + 9f, -hh + 1f)
+    path.moveTo(-hw + 3.5f, bodyTop + 3f)
+    path.quadTo(-hw - 0.5f, bodyTop - 5f, -hw + 1.5f, bodyTop - 8.5f)
+    path.quadTo(-hw + 6.5f, bodyTop - 4f, -hw + 8.5f, bodyTop + 1.5f)
     path.close()
     canvas.drawPath(path, paint)
 
     path.reset()
-    path.moveTo(hw - 3f, -hh + 3f)
-    path.lineTo(hw - 1f, -hh - 8f)
-    path.lineTo(hw - 9f, -hh + 1f)
+    path.moveTo(hw - 3.5f, bodyTop + 3f)
+    path.quadTo(hw + 0.5f, bodyTop - 5f, hw - 1.5f, bodyTop - 8.5f)
+    path.quadTo(hw - 6.5f, bodyTop - 4f, hw - 8.5f, bodyTop + 1.5f)
     path.close()
     canvas.drawPath(path, paint)
 
-    // Body Cube
+    // 5. Rounded Chibi Cartoon Body + Outline + Glossy Brow
     if (!isGhost) {
-      paint.shader = LinearGradient(0f, -hh, 0f, 0f, skin.bodyColorTop, skin.bodyColorBottom, Shader.TileMode.CLAMP)
+      paint.shader = LinearGradient(0f, bodyTop, 0f, bodyBottom, skin.bodyColorTop, skin.bodyColorBottom, Shader.TileMode.CLAMP)
     } else {
       paint.color = 0x6000E5FF
     }
-    rect.set(-hw, -hh, hw, -2f)
-    canvas.drawRoundRect(rect, 6f, 6f, paint)
+    rect.set(-hw, bodyTop, hw, bodyBottom)
+    canvas.drawRoundRect(rect, 8.5f, 8.5f, paint)
     paint.shader = null
 
     strokePaint.color = if (isGhost) 0x8800E5FF.toInt() else skin.borderColor
+    strokePaint.alpha = alpha
     strokePaint.strokeWidth = 1.6f
-    canvas.drawRoundRect(rect, 6f, 6f, strokePaint)
+    canvas.drawRoundRect(rect, 8.5f, 8.5f, strokePaint)
 
-    // Eyes
     if (!isGhost) {
-      val lookOff = facing * 2f
+      paint.color = 0x2EFFFFFF
+      rect.set(-hw + 3.5f, bodyTop + 2.2f, -1f, bodyTop + 5.5f)
+      canvas.drawOval(rect, paint)
+    }
+
+    // 6. Big Expressive Cartoon Eyes & Mouth
+    if (!isGhost) {
+      val lookOff = dir * 2.2f
+      val eyeCy = bodyTop + bodyH * 0.43f
+      val leftCx = -4.8f + lookOff
+      val rightCx = 4.8f + lookOff
       paint.color = skin.eyeColor
       if (blinking) {
-        canvas.drawRect(-8f + lookOff, -hh + 11f, -3f + lookOff, -hh + 13f, paint)
-        canvas.drawRect(3f + lookOff, -hh + 11f, 8f + lookOff, -hh + 13f, paint)
+        strokePaint.color = skin.eyeColor
+        strokePaint.strokeWidth = 2f
+        strokePaint.strokeCap = Paint.Cap.ROUND
+        canvas.drawLine(leftCx - 2.8f, eyeCy, leftCx + 2.8f, eyeCy, strokePaint)
+        canvas.drawLine(rightCx - 2.8f, eyeCy, rightCx + 2.8f, eyeCy, strokePaint)
+        strokePaint.strokeCap = Paint.Cap.BUTT
       } else if (scared) {
-        canvas.drawCircle(-5f + lookOff, -hh + 11f, 4f, paint)
-        canvas.drawCircle(5f + lookOff, -hh + 11f, 4f, paint)
-      } else {
-        rect.set(-8f + lookOff, -hh + 8f, -3f + lookOff, -hh + 14f)
-        canvas.drawRoundRect(rect, 1.5f, 1.5f, paint)
-        rect.set(3f + lookOff, -hh + 8f, 8f + lookOff, -hh + 14f)
-        canvas.drawRoundRect(rect, 1.5f, 1.5f, paint)
+        canvas.drawCircle(leftCx, eyeCy, 3.8f, paint)
+        canvas.drawCircle(rightCx, eyeCy, 3.8f, paint)
         paint.color = 0xFF140B1C.toInt()
-        canvas.drawRect(-6f + lookOff + facing, -hh + 10f, -4f + lookOff + facing, -hh + 13f, paint)
-        canvas.drawRect(5f + lookOff + facing, -hh + 10f, 7f + lookOff + facing, -hh + 13f, paint)
+        canvas.drawCircle(leftCx + dir * 0.6f, eyeCy, 1.3f, paint)
+        canvas.drawCircle(rightCx + dir * 0.6f, eyeCy, 1.3f, paint)
+        canvas.drawCircle(lookOff * 1.1f, bodyTop + bodyH * 0.72f, 2.2f, paint)
+      } else {
+        canvas.drawCircle(leftCx, eyeCy, 3.3f, paint)
+        canvas.drawCircle(rightCx, eyeCy, 3.3f, paint)
+        paint.color = 0xFF140B1C.toInt()
+        canvas.drawCircle(leftCx + dir * 0.9f, eyeCy, 1.7f, paint)
+        canvas.drawCircle(rightCx + dir * 0.9f, eyeCy, 1.7f, paint)
+        paint.color = 0xFFFFFFFF.toInt()
+        canvas.drawCircle(leftCx + dir * 0.5f - 0.6f, eyeCy - 0.8f, 0.75f, paint)
+        canvas.drawCircle(rightCx + dir * 0.5f - 0.6f, eyeCy - 0.8f, 0.75f, paint)
+        if (!isSliding) {
+          strokePaint.color = 0xFF140B1C.toInt()
+          strokePaint.strokeWidth = 1.5f
+          strokePaint.strokeCap = Paint.Cap.ROUND
+          path.reset()
+          path.moveTo(lookOff - 2.8f, bodyTop + bodyH * 0.69f)
+          path.quadTo(lookOff, bodyTop + bodyH * 0.80f, lookOff + 2.8f, bodyTop + bodyH * 0.69f)
+          canvas.drawPath(path, strokePaint)
+          strokePaint.strokeCap = Paint.Cap.BUTT
+        }
       }
     }
 
+    // 7. Front cartoon arm + hand
+    if (!isSliding) {
+      val frontHandX = dir * (hw + 2f) + stride * 4.5f
+      val frontHandY = bodyTop + bodyH * 0.66f
+      strokePaint.color = skin.bodyColorTop
+      strokePaint.alpha = alpha
+      strokePaint.strokeWidth = 3f
+      strokePaint.strokeCap = Paint.Cap.ROUND
+      canvas.drawLine(dir * (hw - 3f), bodyTop + bodyH * 0.56f, frontHandX, frontHandY, strokePaint)
+      paint.color = skin.hornColor
+      paint.alpha = alpha
+      canvas.drawCircle(frontHandX, frontHandY, 2.2f, paint)
+      strokePaint.strokeCap = Paint.Cap.BUTT
+    }
+
     paint.alpha = 255
+    strokePaint.alpha = 255
     canvas.restore()
   }
 

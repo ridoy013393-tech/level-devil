@@ -44,6 +44,7 @@ data class GameSettingsEntity(
   val masterVolume: Float = 0.9f,
   val musicVolume: Float = 0.7f,
   val sfxVolume: Float = 0.9f,
+  val bgmEnabled: Boolean = false,
   val graphicsQuality: String = "HIGH",
   val showGhostReplay: Boolean = true,
   val buttonScale: Float = 1.0f,

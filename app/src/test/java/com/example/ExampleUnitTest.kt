@@ -18,6 +18,10 @@ class ExampleUnitTest {
     override fun playSfx(type: SfxType, rate: Float) {
       played.add(type)
     }
+
+    override fun playSfx(type: SfxType, rate: Float, volumeScale: Float) {
+      played.add(type)
+    }
   }
 
   private fun idleInput(
@@ -28,7 +32,20 @@ class ExampleUnitTest {
     dashPressedEdge: Boolean = false,
     slideHeld: Boolean = false,
     moveAxis: Float = (if (right) 1f else 0f) - (if (left) 1f else 0f),
-  ) = InputSnapshot(left, right, jumpHeld, jumpPressedEdge, dashPressedEdge, slideHeld, moveAxis)
+    leftPressedEdge: Boolean = false,
+    rightPressedEdge: Boolean = false,
+  ) =
+    InputSnapshot(
+      left = left,
+      right = right,
+      jumpHeld = jumpHeld,
+      jumpPressedEdge = jumpPressedEdge,
+      dashPressedEdge = dashPressedEdge,
+      slideHeld = slideHeld,
+      moveAxis = moveAxis,
+      leftPressedEdge = leftPressedEdge,
+      rightPressedEdge = rightPressedEdge,
+    )
 
   @Test
   fun nativeWavAudioAssetsExistAndValid() {
@@ -477,5 +494,70 @@ class ExampleUnitTest {
     }
     assertTrue("Boss shockwaveLeftX must travel left of boss", boss.shockwaveLeftX < boss.x)
     assertTrue("Boss shockwaveRightX must travel right of boss", boss.shockwaveRightX > boss.x)
+  }
+
+  @Test
+  fun perTapJumpAndMoveSoundsAndBgmDefaultOff() {
+    assertFalse("Background music must be OFF by default", com.example.data.db.GameSettingsEntity().bgmEnabled)
+
+    val audio = NoOpAudio()
+    val engine =
+      GameEngine(
+        audio = audio,
+        callbacks =
+          object : GameEngineCallbacks {
+            override fun onDeath(levelDeaths: Int, modeGameOver: Boolean) {}
+            override fun onWin(
+              levelId: Int,
+              deaths: Int,
+              timeSec: Float,
+              ghostJson: String,
+              unlockedSecretId: Int?,
+              gemsBonus: Int,
+              bossDefeated: Boolean,
+            ) {}
+            override fun onVibrate(ms: Long) {}
+          },
+      )
+    val stage =
+      LevelDef(
+        id = 994,
+        world = 1,
+        name = "TAP SFX TEST",
+        width = 960f,
+        spawn = Point2f(300f, 380f),
+        exit = ExitDoor(880f, 388f),
+        solids = listOf(RectBlock(0f, 440f, 960f, 100f)),
+      )
+    engine.loadLevel(stage, GameMode.CLASSIC)
+    repeat(40) { engine.step(GameEngine.FIXED_DT, idleInput(), GraphicsQuality.MEDIUM) }
+    audio.played.clear()
+
+    // Holding Jump fires exactly 1 jump SFX (never repeats while held)
+    engine.step(GameEngine.FIXED_DT, idleInput(jumpHeld = true, jumpPressedEdge = true), GraphicsQuality.MEDIUM)
+    repeat(15) { engine.step(GameEngine.FIXED_DT, idleInput(jumpHeld = true), GraphicsQuality.MEDIUM) }
+    assertEquals(1, audio.played.count { it == SfxType.JUMP })
+
+    // Additional Jump taps mid-air (double jump + 2 extra taps) fire 1 SFX per tap
+    engine.step(GameEngine.FIXED_DT, idleInput(jumpHeld = true, jumpPressedEdge = true), GraphicsQuality.MEDIUM)
+    engine.step(GameEngine.FIXED_DT, idleInput(jumpHeld = false), GraphicsQuality.MEDIUM)
+    engine.step(GameEngine.FIXED_DT, idleInput(jumpHeld = true, jumpPressedEdge = true), GraphicsQuality.MEDIUM)
+    engine.step(GameEngine.FIXED_DT, idleInput(jumpHeld = false), GraphicsQuality.MEDIUM)
+    engine.step(GameEngine.FIXED_DT, idleInput(jumpHeld = true, jumpPressedEdge = true), GraphicsQuality.MEDIUM)
+    assertEquals(4, audio.played.count { it == SfxType.JUMP || it == SfxType.DOUBLE_JUMP })
+
+    // Settle back on ground and test Left/Right rapid taps -> 1 RUN SFX per tap
+    repeat(120) { engine.step(GameEngine.FIXED_DT, idleInput(), GraphicsQuality.MEDIUM) }
+    audio.played.clear()
+
+    repeat(3) {
+      engine.step(GameEngine.FIXED_DT, idleInput(right = true, rightPressedEdge = true), GraphicsQuality.MEDIUM)
+      engine.step(GameEngine.FIXED_DT, idleInput(), GraphicsQuality.MEDIUM)
+    }
+    repeat(2) {
+      engine.step(GameEngine.FIXED_DT, idleInput(left = true, leftPressedEdge = true), GraphicsQuality.MEDIUM)
+      engine.step(GameEngine.FIXED_DT, idleInput(), GraphicsQuality.MEDIUM)
+    }
+    assertEquals("Each Left/Right tap must emit 1 step SFX", 5, audio.played.count { it == SfxType.RUN })
   }
 }
