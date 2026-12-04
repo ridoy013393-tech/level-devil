@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeDown
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
@@ -37,6 +38,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -81,6 +83,15 @@ fun GameplayScreen(
   onEngineWin: (Int, Int, Float, String, Int?, Int, Boolean) -> Unit,
 ) {
   var showSoundPanel by remember { mutableStateOf(false) }
+
+  LaunchedEffect(session.launchToken, session.modal) {
+    if (session.modal != GameplayModal.NONE) {
+      showSoundPanel = false
+    }
+  }
+  LaunchedEffect(session.launchToken) {
+    showSoundPanel = false
+  }
 
   BackHandler {
     when {
@@ -152,7 +163,7 @@ fun GameplayScreen(
         Modifier
           .align(Alignment.TopEnd)
           .statusBarsPadding()
-          .padding(top = 64.dp, end = 14.dp),
+          .padding(top = 58.dp, end = 12.dp, bottom = 8.dp),
     ) {
       InGameSoundControlPanel(
         settings = settings,
@@ -437,7 +448,7 @@ private fun InGameSoundControlPanel(
   Box(
     modifier =
       Modifier
-        .width(304.dp)
+        .width(288.dp)
         .shadow(
           elevation = 20.dp,
           shape = RoundedCornerShape(20.dp),
@@ -464,8 +475,12 @@ private fun InGameSoundControlPanel(
         .testTag("in_game_sound_panel"),
   ) {
     Column(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = 12.dp, vertical = 8.dp),
+      verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
       // Header: 3D Speaker Icon + Sound Control + Red 3D Close Button
       Row(
@@ -480,23 +495,23 @@ private fun InGameSoundControlPanel(
           Box(
             modifier =
               Modifier
-                .size(32.dp)
-                .clip(RoundedCornerShape(10.dp))
+                .size(30.dp)
+                .clip(RoundedCornerShape(9.dp))
                 .background(Brush.verticalGradient(listOf(Color(0xFF38BDF8), Color(0xFF1D4ED8))))
-                .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(10.dp)),
+                .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(9.dp)),
             contentAlignment = Alignment.Center,
           ) {
             Icon(
               imageVector = Icons.AutoMirrored.Filled.VolumeUp,
               contentDescription = null,
               tint = Color.White,
-              modifier = Modifier.size(20.dp),
+              modifier = Modifier.size(18.dp),
             )
           }
           Text(
             text = "Sound Control",
             color = Color.White,
-            fontSize = 17.sp,
+            fontSize = 16.sp,
             fontWeight = FontWeight.ExtraBold,
           )
         }
@@ -509,7 +524,7 @@ private fun InGameSoundControlPanel(
               .clip(CircleShape)
               .clickable(onClick = onClose)
               .testTag("sound_panel_close_button"),
-          contentAlignment = Alignment.CenterEnd,
+          contentAlignment = Alignment.Center,
         ) {
           Box(
             modifier =
@@ -525,7 +540,7 @@ private fun InGameSoundControlPanel(
               imageVector = Icons.Filled.Close,
               contentDescription = "Close Sound Control",
               tint = Color.White,
-              modifier = Modifier.size(20.dp),
+              modifier = Modifier.size(19.dp),
             )
           }
         }
@@ -650,23 +665,29 @@ private fun Neon3dSoundSlider(
 ) {
   val clamped = value.coerceIn(0f, 1f)
   var widthPx by remember { mutableIntStateOf(1) }
+  val padPx = with(LocalDensity.current) { 11.dp.toPx() }
   val latestOnChange by rememberUpdatedState(onValueChange)
+
+  fun ratioForX(x: Float): Float {
+    val trackW = (widthPx.toFloat() - padPx * 2f).coerceAtLeast(1f)
+    return ((x - padPx) / trackW).coerceIn(0f, 1f)
+  }
 
   Box(
     modifier =
       Modifier
         .fillMaxWidth()
-        .height(28.dp)
+        .height(26.dp)
         .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
-        .pointerInput(Unit) {
+        .pointerInput(padPx) {
           detectTapGestures { offset ->
-            latestOnChange((offset.x / widthPx.toFloat()).coerceIn(0f, 1f))
+            latestOnChange(ratioForX(offset.x))
           }
         }
-        .pointerInput(Unit) {
+        .pointerInput(padPx) {
           detectHorizontalDragGestures { change, _ ->
             change.consume()
-            latestOnChange((change.position.x / widthPx.toFloat()).coerceIn(0f, 1f))
+            latestOnChange(ratioForX(change.position.x))
           }
         }
         .testTag(testTag),
@@ -801,7 +822,7 @@ private fun QuickSound3dButton(
       horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
       Icon(
-        imageVector = if (isRaise) Icons.AutoMirrored.Filled.VolumeUp else Icons.Filled.VolumeDown,
+        imageVector = if (isRaise) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeDown,
         contentDescription = label,
         tint = Color.White,
         modifier = Modifier.size(19.dp),

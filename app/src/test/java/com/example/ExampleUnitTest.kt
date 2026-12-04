@@ -607,5 +607,105 @@ class ExampleUnitTest {
     assertFalse(customSfx.mutedAll)
     assertEquals(1f, customSfx.sfxVolume, 0.001f)
   }
+
+  @Test
+  fun invertedGravityMovingPlatformAndFallingTriggers() {
+    val audio = NoOpAudio()
+    val engine =
+      GameEngine(
+        audio = audio,
+        callbacks =
+          object : GameEngineCallbacks {
+            override fun onDeath(levelDeaths: Int, modeGameOver: Boolean) {}
+            override fun onWin(
+              levelId: Int,
+              deaths: Int,
+              timeSec: Float,
+              ghostJson: String,
+              unlockedSecretId: Int?,
+              gemsBonus: Int,
+              bossDefeated: Boolean,
+            ) {}
+            override fun onVibrate(ms: Long) {}
+          },
+      )
+    val lvl =
+      LevelDef(
+        id = 993,
+        world = 1,
+        name = "UPSIDE DOWN TRAPS",
+        width = 960f,
+        spawn = Point2f(60f, 380f),
+        exit = ExitDoor(860f, 388f),
+        solids = listOf(RectBlock(0f, 440f, 960f, 100f)),
+        gravityZones = listOf(GravityZone(40f, 100f, 120f, 360f, -1)),
+        movingPlatforms =
+          listOf(
+            MovingPlatform(40f, 140f, 140f, 24f, 120f, 0f, 150f, MoveTriggerMode.ON_STEP, 60f),
+          ),
+        fallings =
+          listOf(
+            FallingFloor(190f, 140f, 120f, 24f, 40f, 0.05f, 600f),
+          ),
+      )
+    engine.loadLevel(lvl, GameMode.CLASSIC)
+    repeat(110) { engine.step(GameEngine.FIXED_DT, idleInput(), GraphicsQuality.MEDIUM) }
+    val st = engine.state!!
+    assertEquals("Gravity must flip upside down", -1, st.player.gravityDir)
+    assertTrue("Inverted player standing under ON_STEP platform must wake it up", st.movingPlatforms.first().awake)
+  }
+
+  @Test
+  fun appUpdateHelperValidationAndManifestParsingTests() {
+    assertTrue(com.example.update.AppUpdateHelper.isValidHttpsUrl("https://github.com/user/repo/releases/latest/download/app.apk"))
+    assertFalse("Non-HTTPS must be rejected", com.example.update.AppUpdateHelper.isValidHttpsUrl("http://example.com/app.apk"))
+    assertFalse("File URI must be rejected", com.example.update.AppUpdateHelper.isValidHttpsUrl("file:///sdcard/app.apk"))
+    assertFalse("Blank must be rejected", com.example.update.AppUpdateHelper.isValidHttpsUrl("   "))
+
+    assertEquals(
+      "https://example.org/build.apk",
+      com.example.update.AppUpdateHelper.resolveEffectiveDownloadUrl("", "https://example.org/build.apk"),
+    )
+    assertEquals(
+      "https://saved.example.org/app.apk",
+      com.example.update.AppUpdateHelper.resolveEffectiveDownloadUrl("https://saved.example.org/app.apk", "https://example.org/build.apk"),
+    )
+
+    val manifestNewer =
+      """
+      {
+        "versionCode": 2,
+        "versionName": "1.1.0",
+        "downloadUrl": "https://cdn.example.org/level-devil-pro-1.1.0.apk",
+        "notes": "New traps and optimizations"
+      }
+      """.trimIndent()
+    val res1 = com.example.update.AppUpdateHelper.parseManifestJson(manifestNewer, currentVersionCode = 1, currentVersionName = "1.0")
+    assertTrue(res1 is com.example.update.AppUpdateCheckState.UpdateAvailable)
+    val avail = res1 as com.example.update.AppUpdateCheckState.UpdateAvailable
+    assertEquals("1.1.0", avail.remoteVersionName)
+    assertEquals(2, avail.remoteVersionCode)
+    assertEquals("https://cdn.example.org/level-devil-pro-1.1.0.apk", avail.downloadUrl)
+
+    val githubRelease =
+      """
+      {
+        "tag_name": "v1.2.0",
+        "body": "Direct GitHub APK release",
+        "html_url": "https://github.com/user/app/releases/tag/v1.2.0",
+        "assets": [
+          {"browser_download_url": "https://github.com/user/app/releases/download/v1.2.0/level-devil-pro.apk"}
+        ]
+      }
+      """.trimIndent()
+    val res2 = com.example.update.AppUpdateHelper.parseManifestJson(githubRelease, currentVersionCode = 1, currentVersionName = "1.0")
+    assertTrue(res2 is com.example.update.AppUpdateCheckState.UpdateAvailable)
+    val gh = res2 as com.example.update.AppUpdateCheckState.UpdateAvailable
+    assertEquals("https://github.com/user/app/releases/download/v1.2.0/level-devil-pro.apk", gh.downloadUrl)
+
+    val sameVersion = """{"versionCode": 1, "versionName": "1.0", "downloadUrl": "https://cdn.example.org/app.apk"}"""
+    val res3 = com.example.update.AppUpdateHelper.parseManifestJson(sameVersion, currentVersionCode = 1, currentVersionName = "1.0")
+    assertTrue(res3 is com.example.update.AppUpdateCheckState.UpToDate)
+  }
 }
 

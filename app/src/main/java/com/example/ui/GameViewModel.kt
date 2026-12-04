@@ -3,6 +3,7 @@ package com.example.ui
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.audio.GameAudioEngine
 import com.example.audio.MusicTrack
 import com.example.audio.SfxType
@@ -10,6 +11,8 @@ import com.example.data.db.*
 import com.example.game.engine.SmartAiSystem
 import com.example.game.levels.LevelCatalog
 import com.example.game.model.*
+import com.example.update.AppUpdateCheckState
+import com.example.update.AppUpdateHelper
 import java.util.Calendar
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -25,6 +28,7 @@ sealed interface AppScreen {
   data object AudioSettings : AppScreen
   data object GraphicsSettings : AppScreen
   data object ControlCustomization : AppScreen
+  data object AppUpdate : AppScreen
   data object Gameplay : AppScreen
 }
 
@@ -122,8 +126,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   val achievements: StateFlow<List<AchievementEntity>> =
     repo.achievements.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-  val settings: StateFlow<GameSettingsEntity> =
-    repo.settings.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), GameSettingsEntity())
+  private val _liveSettings = MutableStateFlow(GameSettingsEntity())
+  val settings: StateFlow<GameSettingsEntity> = _liveSettings.asStateFlow()
 
   private val _screen = MutableStateFlow<AppScreen>(AppScreen.Splash)
   val screen: StateFlow<AppScreen> = _screen.asStateFlow()
@@ -134,6 +138,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   private val _toastMessage = MutableStateFlow<String?>(null)
   val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
+  private val _updateCheckState = MutableStateFlow<AppUpdateCheckState>(AppUpdateCheckState.Idle)
+  val updateCheckState: StateFlow<AppUpdateCheckState> = _updateCheckState.asStateFlow()
+
   private var launchCounter = 1L
 
   init {
@@ -141,7 +148,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       repo.initializeAndMigrateIfNeeded()
     }
     viewModelScope.launch {
-      settings.collect { s ->
+      repo.settings.collect { s ->
+        _liveSettings.value = s
         audioEngine.setVolumes(s.masterVolume, s.musicVolume, s.sfxVolume, s.mutedAll)
         if (!s.bgmEnabled) {
           audioEngine.stopMusic()
@@ -449,26 +457,43 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun updateAudioSettings(master: Float, music: Float, sfx: Float) {
-    val cur = settings.value
+    val cur = _liveSettings.value
     val m = master.coerceIn(0f, 1f)
     val mu = music.coerceIn(0f, 1f)
     val sf = sfx.coerceIn(0f, 1f)
-    audioEngine.setVolumes(m, mu, sf, cur.mutedAll)
+    val nextMuted = if (cur.mutedAll && (mu > 0.01f || sf > 0.01f)) false else cur.mutedAll
+    val next =
+      cur.copy(
+        masterVolume = m,
+        musicVolume = mu,
+        sfxVolume = sf,
+        mutedAll = nextMuted,
+        preMuteMusicVolume = if (nextMuted) cur.preMuteMusicVolume else mu,
+        preMuteSfxVolume = if (nextMuted) cur.preMuteSfxVolume else sf,
+      )
+    _liveSettings.value = next
+    audioEngine.setVolumes(m, mu, sf, nextMuted)
     viewModelScope.launch {
       repo.updateSettings {
+        val m2 = master.coerceIn(0f, 1f)
+        val mu2 = music.coerceIn(0f, 1f)
+        val sf2 = sfx.coerceIn(0f, 1f)
+        val unmuted = if (it.mutedAll && (mu2 > 0.01f || sf2 > 0.01f)) false else it.mutedAll
         it.copy(
-          masterVolume = m,
-          musicVolume = mu,
-          sfxVolume = sf,
-          preMuteMusicVolume = if (it.mutedAll) it.preMuteMusicVolume else mu,
-          preMuteSfxVolume = if (it.mutedAll) it.preMuteSfxVolume else sf,
+          masterVolume = m2,
+          musicVolume = mu2,
+          sfxVolume = sf2,
+          mutedAll = unmuted,
+          preMuteMusicVolume = if (unmuted) it.preMuteMusicVolume else mu2,
+          preMuteSfxVolume = if (unmuted) it.preMuteSfxVolume else sf2,
         )
       }
     }
   }
 
   fun setSoundPanelMusicVolume(volume: Float) {
-    val next = SoundControlReducer.applyMusicVolume(settings.value, volume)
+    val next = SoundControlReducer.applyMusicVolume(_liveSettings.value, volume)
+    _liveSettings.value = next
     applySoundSettingsImmediately(next)
     viewModelScope.launch {
       repo.updateSettings { SoundControlReducer.applyMusicVolume(it, volume) }
@@ -476,7 +501,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun setSoundPanelSfxVolume(volume: Float) {
-    val next = SoundControlReducer.applySfxVolume(settings.value, volume)
+    val next = SoundControlReducer.applySfxVolume(_liveSettings.value, volume)
+    _liveSettings.value = next
     applySoundSettingsImmediately(next)
     viewModelScope.launch {
       repo.updateSettings { SoundControlReducer.applySfxVolume(it, volume) }
@@ -484,7 +510,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun toggleMuteAll(mute: Boolean) {
-    val next = SoundControlReducer.applyMuteAll(settings.value, mute)
+    val next = SoundControlReducer.applyMuteAll(_liveSettings.value, mute)
+    _liveSettings.value = next
     applySoundSettingsImmediately(next)
     if (!mute) {
       audioEngine.playSfx(SfxType.BUTTON)
@@ -495,7 +522,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun adjustSoundByStep(delta: Float) {
-    val next = SoundControlReducer.applyStepDelta(settings.value, delta)
+    val next = SoundControlReducer.applyStepDelta(_liveSettings.value, delta)
+    _liveSettings.value = next
     applySoundSettingsImmediately(next)
     audioEngine.playSfx(SfxType.BUTTON)
     viewModelScope.launch {
@@ -514,6 +542,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
   fun updateBgmEnabled(enabled: Boolean) {
     playButtonSfx()
+    _liveSettings.value = _liveSettings.value.copy(bgmEnabled = enabled)
     viewModelScope.launch {
       repo.updateSettings { it.copy(bgmEnabled = enabled) }
     }
@@ -676,6 +705,88 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
   fun toGraphicsQuality(s: GameSettingsEntity): GraphicsQuality =
     GraphicsQuality.entries.firstOrNull { it.name == s.graphicsQuality } ?: GraphicsQuality.HIGH
+
+  fun effectiveDownloadUrl(s: GameSettingsEntity = _liveSettings.value): String =
+    AppUpdateHelper.resolveEffectiveDownloadUrl(s.updateDownloadUrl, BuildConfig.APP_UPDATE_URL)
+
+  fun effectiveManifestUrl(s: GameSettingsEntity = _liveSettings.value): String =
+    AppUpdateHelper.resolveEffectiveDownloadUrl(s.updateManifestUrl, BuildConfig.APP_UPDATE_MANIFEST_URL)
+
+  fun saveUpdateUrls(downloadUrl: String, manifestUrl: String) {
+    playButtonSfx()
+    val cleanDl = AppUpdateHelper.normalizeUrl(downloadUrl)
+    val cleanManifest = AppUpdateHelper.normalizeUrl(manifestUrl)
+    if (cleanDl.isNotEmpty() && !AppUpdateHelper.isValidHttpsUrl(cleanDl)) {
+      _toastMessage.value = "Download URL must start with https://"
+      return
+    }
+    if (cleanManifest.isNotEmpty() && !AppUpdateHelper.isValidHttpsUrl(cleanManifest)) {
+      _toastMessage.value = "Release/Manifest URL must start with https://"
+      return
+    }
+    _liveSettings.value = _liveSettings.value.copy(updateDownloadUrl = cleanDl, updateManifestUrl = cleanManifest)
+    viewModelScope.launch {
+      repo.updateSettings {
+        it.copy(updateDownloadUrl = cleanDl, updateManifestUrl = cleanManifest)
+      }
+      _toastMessage.value = "Update link saved."
+    }
+  }
+
+  fun checkForAppUpdate(manifestUrlOverride: String? = null) {
+    playButtonSfx()
+    val targetManifest =
+      manifestUrlOverride?.trim()?.takeIf { it.isNotEmpty() } ?: effectiveManifestUrl()
+    val fallbackDl = effectiveDownloadUrl()
+    if (!AppUpdateHelper.isValidHttpsUrl(targetManifest)) {
+      _updateCheckState.value = AppUpdateCheckState.Error("Add a valid HTTPS release or JSON manifest URL to check remote versions.")
+      return
+    }
+    _updateCheckState.value = AppUpdateCheckState.Checking
+    viewModelScope.launch {
+      val result =
+        AppUpdateHelper.fetchUpdateStatus(
+          manifestUrl = targetManifest,
+          currentVersionCode = BuildConfig.VERSION_CODE,
+          currentVersionName = BuildConfig.VERSION_NAME,
+          fallbackDownloadUrl = fallbackDl,
+        )
+      _updateCheckState.value = result
+    }
+  }
+
+  fun triggerOneClickDownload(urlOverride: String? = null) {
+    playButtonSfx()
+    val candidate = AppUpdateHelper.normalizeUrl(urlOverride ?: "")
+    val target =
+      if (candidate.isNotEmpty()) candidate
+      else when (val st = _updateCheckState.value) {
+        is AppUpdateCheckState.UpdateAvailable -> st.downloadUrl
+        else -> effectiveDownloadUrl()
+      }
+    if (!AppUpdateHelper.isValidHttpsUrl(target)) {
+      _toastMessage.value = "Enter a valid https:// APK or release link first."
+      navigateTo(AppScreen.AppUpdate)
+      return
+    }
+    if (candidate.isNotEmpty() && candidate != _liveSettings.value.updateDownloadUrl) {
+      _liveSettings.value = _liveSettings.value.copy(updateDownloadUrl = candidate)
+      viewModelScope.launch {
+        repo.updateSettings { it.copy(updateDownloadUrl = candidate) }
+      }
+    }
+    val opened = AppUpdateHelper.openExternalDownloadUrl(getApplication(), target)
+    if (!opened) {
+      _toastMessage.value = "No browser app found to open download link."
+    }
+  }
+
+  fun openPlayStoreUpdate() {
+    playButtonSfx()
+    if (!AppUpdateHelper.openPlayStoreListing(getApplication())) {
+      _toastMessage.value = "Could not open Play Store or browser."
+    }
+  }
 
   fun todayDateKey(): String {
     val cal = Calendar.getInstance()

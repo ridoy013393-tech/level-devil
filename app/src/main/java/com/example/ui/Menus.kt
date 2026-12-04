@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -38,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.BuildConfig
 import com.example.data.db.LevelRecordEntity
 import com.example.data.db.PlayerProgressEntity
 import com.example.game.levels.LevelCatalog
@@ -571,6 +573,7 @@ fun MainMenuScreen(
   onOpenAudioSettings: () -> Unit,
   onOpenGraphicsSettings: () -> Unit,
   onOpenControlCustomization: () -> Unit,
+  onOpenAppUpdate: () -> Unit = {},
 ) {
   val activeSkin = remember(progress.selectedSkinId) { SkinCatalog.findById(progress.selectedSkinId) }
 
@@ -613,7 +616,35 @@ fun MainMenuScreen(
             fontWeight = FontWeight.SemiBold,
           )
         }
-        GemBadge(gems = progress.gems)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+          Surface(
+            onClick = onOpenAppUpdate,
+            modifier = Modifier.heightIn(min = 48.dp).testTag("home_update_button"),
+            shape = RoundedCornerShape(50),
+            color = Color(0xFF0E2A38),
+            border = BorderStroke(1.2.dp, Color(0xFF2EE59D)),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Filled.SystemUpdateAlt,
+                contentDescription = "App Update",
+                tint = Color(0xFF2EE59D),
+                modifier = Modifier.size(16.dp),
+              )
+              Text(
+                text = "UPDATE v${BuildConfig.VERSION_NAME}",
+                color = Color(0xFF2EE59D),
+                fontWeight = FontWeight.Black,
+                fontSize = 11.sp,
+              )
+            }
+          }
+          GemBadge(gems = progress.gems)
+        }
       }
 
       // Main Hero Row (Landscape friendly 2-column split)
@@ -713,7 +744,7 @@ fun MainMenuScreen(
           Row(modifier = Modifier.height(52.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             CompactSettingChip(
               label = "AUDIO",
-              icon = Icons.Filled.VolumeUp,
+              icon = Icons.AutoMirrored.Filled.VolumeUp,
               modifier = Modifier.weight(1f).fillMaxHeight().testTag("audio_settings_button"),
               onClick = onOpenAudioSettings,
             )

@@ -85,10 +85,43 @@ class WorldRenderer {
       canvas.drawRect(gz.x, gz.y, gz.x + gz.w, gz.y + gz.h, strokePaint)
     }
 
-    // Wooden GO signpost near spawn (matching reference visual)
-    drawSpawnSignpost(canvas, lvl.spawn.x - 16f, lvl.spawn.y + 30f, theme)
+    // Wooden GO signpost planted on ground near spawn
+    val spawnGroundY =
+      lvl.solids
+        .filter { lvl.spawn.x >= it.x - 16f && lvl.spawn.x <= it.x + it.w + 16f && it.y >= lvl.spawn.y + 10f }
+        .minOfOrNull { it.y } ?: (lvl.spawn.y + 30f)
+    drawSpawnSignpost(canvas, lvl.spawn.x - 24f, spawnGroundY, theme)
 
-    // Solids (textured stone blocks + lush turf/accent cap)
+    // Pass 1: Drop shadows underneath all terrain blocks BEFORE drawing fills (prevents shadow seams on flush trap edges!)
+    if (quality.enableShadows) {
+      for (s in lvl.solids) {
+        if (s.w > 0f && s.h > 0f && s.y < 520f && s.x >= -10f && s.x <= lvl.width) {
+          drawBlockShadow(canvas, s.x, s.y, s.w, s.h)
+        }
+      }
+      for (sw in lvl.secretWalls) {
+        if (sw.y < 520f) drawBlockShadow(canvas, sw.x, sw.y, sw.w, sw.h)
+      }
+      for (sb in state.slidingBlocks) {
+        if (sb.y < 520f) drawBlockShadow(canvas, sb.x, sb.y, sb.def.w, sb.def.h)
+      }
+      for (f in state.fallings) {
+        if (f.y < 520f && !f.falling) drawBlockShadow(canvas, f.def.x, f.y, f.def.w, f.def.h)
+      }
+      for (c in state.crumbles) {
+        if (!c.gone && c.def.y < 520f) drawBlockShadow(canvas, c.def.x + c.shakeX, c.def.y, c.def.w, c.def.h)
+      }
+      for (mp in state.movingPlatforms) {
+        if (!mp.awake && mp.def.triggerMode != MoveTriggerMode.ALWAYS && mp.y < 520f) {
+          drawBlockShadow(canvas, mp.x, mp.y, mp.def.w, mp.def.h)
+        }
+      }
+      for (cr in state.crushers) {
+        if (cr.state == 0) drawBlockShadow(canvas, cr.def.x, cr.y, cr.def.w, cr.def.h)
+      }
+    }
+
+    // Pass 2: Solids (textured stone blocks + lush turf/accent cap)
     for (s in lvl.solids) {
       if (s.w <= 0f || s.h <= 0f) continue
       drawTerrainBlock(
@@ -99,8 +132,8 @@ class WorldRenderer {
         h = s.h,
         theme = theme,
         isIce = s.isIce,
-        drawShadow = quality.enableShadows && s.y < 520f && s.x >= -10f && s.x <= lvl.width,
         triggeredAlert = false,
+        useWorldGrid = true,
       )
     }
 
@@ -114,12 +147,12 @@ class WorldRenderer {
         h = sw.h,
         theme = theme,
         isIce = sw.isIce,
-        drawShadow = quality.enableShadows && sw.y < 520f,
         triggeredAlert = false,
+        useWorldGrid = true,
       )
     }
 
-    // Sliding blocks (100% indistinguishable from normal solids!)
+    // Sliding blocks (100% indistinguishable from normal solids until triggered!)
     for (sb in state.slidingBlocks) {
       drawTerrainBlock(
         canvas = canvas,
@@ -129,8 +162,8 @@ class WorldRenderer {
         h = sb.def.h,
         theme = theme,
         isIce = false,
-        drawShadow = quality.enableShadows && sb.y < 520f,
         triggeredAlert = false,
+        useWorldGrid = !sb.triggered,
       )
     }
 
@@ -145,8 +178,8 @@ class WorldRenderer {
         h = f.def.h,
         theme = theme,
         isIce = false,
-        drawShadow = quality.enableShadows && f.y < 520f && !f.falling,
         triggeredAlert = f.triggered,
+        useWorldGrid = !f.triggered,
       )
     }
 
@@ -162,8 +195,8 @@ class WorldRenderer {
           h = c.def.h,
           theme = theme,
           isIce = false,
-          drawShadow = quality.enableShadows && c.def.y < 520f,
           triggeredAlert = c.triggered,
+          useWorldGrid = !c.triggered,
         )
         if (c.triggered) {
           strokePaint.color = 0xCCFF6B86.toInt()
@@ -185,8 +218,8 @@ class WorldRenderer {
           h = mp.def.h,
           theme = theme,
           isIce = false,
-          drawShadow = quality.enableShadows && mp.y < 520f,
           triggeredAlert = false,
+          useWorldGrid = true,
         )
       } else {
         paint.color = 0xFF163547.toInt()
@@ -208,8 +241,8 @@ class WorldRenderer {
           h = cr.def.h,
           theme = theme,
           isIce = false,
-          drawShadow = quality.enableShadows,
           triggeredAlert = false,
+          useWorldGrid = true,
         )
       } else {
         paint.color = 0xFF3B1228.toInt()
@@ -443,6 +476,12 @@ class WorldRenderer {
     touchController.draw(canvas, state.curseTimer > 0f, p.dashCooldown <= 0f, showHudButtons = showTouchHudButtons)
   }
 
+  private fun drawBlockShadow(canvas: Canvas, x: Float, y: Float, w: Float, h: Float) {
+    if (w <= 0f || h <= 0f) return
+    paint.color = 0x38000000
+    canvas.drawRect(x + 5f, y + 6f, x + w + 5f, y + h + 6f, paint)
+  }
+
   private fun drawTerrainBlock(
     canvas: Canvas,
     x: Float,
@@ -451,14 +490,10 @@ class WorldRenderer {
     h: Float,
     theme: WorldTheme,
     isIce: Boolean,
-    drawShadow: Boolean,
     triggeredAlert: Boolean,
+    useWorldGrid: Boolean = true,
   ) {
     if (w <= 0f || h <= 0f) return
-    if (drawShadow) {
-      paint.color = 0x38000000
-      canvas.drawRect(x + 5f, y + 6f, x + w + 5f, y + h + 6f, paint)
-    }
     val stoneColor =
       when {
         isIce -> 0xFF1A4B6E.toInt()
@@ -488,39 +523,47 @@ class WorldRenderer {
     paint.color = stoneColor
     canvas.drawRect(x, y, x + w, y + h, paint)
 
-    // Subtle rock/brick texture tiles (deterministic grid so identical across solids & traps!)
+    // Seamless rock/brick texture aligned to world coordinates so flush [solid][trap][solid] shares identical bricks!
     if (w >= 20f && h >= 18f) {
       paint.color = stoneBrick
       val tileStep = 26f
-      var tx = x + 4f
-      var row = 0
-      var ty = y + 9f
-      while (ty < y + h - 8f) {
-        val offset = if (row % 2 == 0) 0f else 11f
-        tx = x + 4f + offset
-        while (tx < x + w - 12f) {
-          val bw = min(16f, (x + w - 3f) - tx)
-          val bh = min(9f, (y + h - 3f) - ty)
-          if (bw > 4f && bh > 3f) {
-            rect.set(tx, ty, tx + bw, ty + bh)
+      val rowStep = 14f
+      val minY = y + 9f
+      val maxY = y + h - 3f
+      val minX = x + 1f
+      val maxX = x + w - 1f
+
+      var rowIdx = if (useWorldGrid) ceil(minY / rowStep).toInt() else 0
+      var ty = if (useWorldGrid) rowIdx * rowStep else minY
+      while (ty < maxY - 3f) {
+        val offset = if ((rowIdx and 1) == 0) 0f else 11f
+        val startCol = if (useWorldGrid) floor((minX - offset) / tileStep).toInt() else 0
+        var tx = if (useWorldGrid) startCol * tileStep + offset else x + 4f + offset
+        while (tx < maxX - 3f) {
+          val bx0 = max(tx, minX)
+          val bx1 = min(tx + 16f, maxX)
+          val bh = min(9f, maxY - ty)
+          if (bx1 - bx0 > 4f && bh > 3f) {
+            rect.set(bx0, ty, bx1, ty + bh)
             canvas.drawRoundRect(rect, 2f, 2f, paint)
           }
           tx += tileStep
         }
-        ty += 14f
-        row++
+        ty += rowStep
+        rowIdx++
       }
     }
 
     // Lush top grass/accent turf strip
     paint.color = capColor
     canvas.drawRect(x, y, x + w, y + min(5f, h), paint)
-    if (theme.id == 1 && !isIce && !triggeredAlert && w >= 24f) {
+    if (theme.id == 1 && !isIce && !triggeredAlert && w >= 20f) {
       paint.color = 0xFF22A825.toInt()
-      var gx = x + 6f
-      while (gx < x + w - 8f) {
-        canvas.drawRect(gx, y + 5f, gx + 5f, y + min(8f, h), paint)
-        gx += 16f
+      val grassStep = 16f
+      var gx = if (useWorldGrid) ceil((x + 2f) / grassStep) * grassStep else x + 6f
+      while (gx < x + w - 6f) {
+        canvas.drawRect(gx, y + 5f, min(gx + 5f, x + w - 1f), y + min(8f, h), paint)
+        gx += grassStep
       }
     }
   }

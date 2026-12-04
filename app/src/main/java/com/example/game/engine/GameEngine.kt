@@ -629,10 +629,13 @@ class GameEngine(
       mp.prevY = mp.y
       if (!mp.awake) {
         val dist = hypot(px - (mp.x + mp.def.w * 0.5f), py - (mp.y + mp.def.h * 0.5f))
+        val steppedOnMp =
+          if (p.gravityDir == 1) abs((p.y + p.h) - mp.y) <= 4f
+          else abs(p.y - (mp.y + mp.def.h)) <= 4f
         if (mp.def.triggerMode == MoveTriggerMode.ON_APPROACH && dist < mp.def.triggerDist) {
           mp.awake = true
           audio.playSfx(SfxType.TRAP)
-        } else if (mp.def.triggerMode == MoveTriggerMode.ON_STEP && p.onGround && abs((p.y + p.h) - mp.y) <= 4f && p.x + p.w > mp.x && p.x < mp.x + mp.def.w) {
+        } else if (mp.def.triggerMode == MoveTriggerMode.ON_STEP && p.onGround && steppedOnMp && p.x + p.w > mp.x && p.x < mp.x + mp.def.w) {
           mp.awake = true
           audio.playSfx(SfxType.TRAP)
         }
@@ -669,7 +672,10 @@ class GameEngine(
     for (f in st.fallings) {
       if (!f.triggered) {
         val cx = f.def.x + f.def.w * 0.5f
-        val stoodOn = p.onGround && abs((p.y + p.h) - f.y) <= 4f && p.x + p.w > f.def.x && p.x < f.def.x + f.def.w
+        val stoodOn =
+          p.onGround &&
+            (if (p.gravityDir == 1) abs((p.y + p.h) - f.y) <= 4f else abs(p.y - (f.y + f.def.h)) <= 4f) &&
+            p.x + p.w > f.def.x && p.x < f.def.x + f.def.w
         if (stoodOn || (abs(px - cx) < f.def.w * 0.5f + f.def.triggerDist && py < f.y && f.y - py < 90f && p.x + p.w > f.def.x - 16f)) {
           f.triggered = true
           p.scaredTimer = 0.35f

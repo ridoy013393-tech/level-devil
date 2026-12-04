@@ -156,6 +156,10 @@ fun LevelDevilAppRoot(
             vm.playButtonSfx()
             vm.navigateTo(AppScreen.ControlCustomization)
           },
+          onOpenAppUpdate = {
+            vm.playButtonSfx()
+            vm.navigateTo(AppScreen.AppUpdate)
+          },
         )
 
       AppScreen.ModeSelect ->
@@ -234,6 +238,21 @@ fun LevelDevilAppRoot(
           onSaveProfile = { name, cfg -> vm.saveControlProfile(name, cfg) },
           onLoadProfile = { name -> vm.loadControlProfile(name) },
         )
+
+      AppScreen.AppUpdate -> {
+        val updateState by vm.updateCheckState.collectAsStateWithLifecycle()
+        AppUpdateScreen(
+          progress = progress,
+          initialDownloadUrl = vm.effectiveDownloadUrl(settings),
+          initialManifestUrl = vm.effectiveManifestUrl(settings),
+          checkState = updateState,
+          onBack = { vm.handleBackPressed() },
+          onSaveUrls = { dl, manifest -> vm.saveUpdateUrls(dl, manifest) },
+          onCheckUpdate = { manifest -> vm.checkForAppUpdate(manifest) },
+          onOneClickDownload = { url -> vm.triggerOneClickDownload(url) },
+          onOpenPlayStore = { vm.openPlayStoreUpdate() },
+        )
+      }
 
       AppScreen.Gameplay ->
         GameplayScreen(

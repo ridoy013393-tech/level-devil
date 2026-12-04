@@ -76,4 +76,6 @@ data class GameSettingsEntity(
   val slideBtnDy: Float = 0f,
   val activeControlProfile: String = "Default",
   val savedProfilesBlob: String = "",
+  val updateDownloadUrl: String = "",
+  val updateManifestUrl: String = "",
 )

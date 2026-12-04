@@ -3,9 +3,12 @@ package com.example.data.db
 import android.content.Context
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 class GameRepository(private val context: Context, private val dao: GameDao) {
+  private val settingsMutex = Mutex()
 
   val progress: Flow<PlayerProgressEntity> =
     dao.observeProgress().map { it ?: PlayerProgressEntity() }
@@ -224,8 +227,10 @@ class GameRepository(private val context: Context, private val dao: GameDao) {
   }
 
   suspend fun updateSettings(transform: (GameSettingsEntity) -> GameSettingsEntity) {
-    val cur = dao.getSettingsOnce() ?: GameSettingsEntity()
-    dao.upsertSettings(transform(cur))
+    settingsMutex.withLock {
+      val cur = dao.getSettingsOnce() ?: GameSettingsEntity()
+      dao.upsertSettings(transform(cur))
+    }
   }
 
   suspend fun getLevelRecord(levelId: Int): LevelRecordEntity? = dao.getLevelRecordOnce(levelId)

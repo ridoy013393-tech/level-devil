@@ -20,6 +20,41 @@ android {
     versionName = "1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    val dotEnvFile = rootProject.file(".env")
+    val dotEnvValues = mutableMapOf<String, String>()
+    if (dotEnvFile.exists()) {
+      dotEnvFile.readLines().forEach { rawLine ->
+        val line = rawLine.trim()
+        if (line.isNotEmpty() && !line.startsWith("#")) {
+          val eqIdx = line.indexOf('=')
+          if (eqIdx > 0) {
+            val key = line.substring(0, eqIdx).trim()
+            val rawVal = line.substring(eqIdx + 1).trim()
+            val unquoted =
+                if ((rawVal.startsWith("\"") && rawVal.endsWith("\"") && rawVal.length >= 2) ||
+                    (rawVal.startsWith("'") && rawVal.endsWith("'") && rawVal.length >= 2)) {
+                  rawVal.substring(1, rawVal.length - 1)
+                } else {
+                  rawVal
+                }
+            dotEnvValues[key] = unquoted
+          }
+        }
+      }
+    }
+    fun escapeBuildConfigString(value: String): String =
+        value.replace("\\", "\\\\").replace("\"", "\\\"")
+
+    val appUpdateUrl = dotEnvValues["APP_UPDATE_URL"] ?: System.getenv("APP_UPDATE_URL") ?: ""
+    val appUpdateManifestUrl =
+        dotEnvValues["APP_UPDATE_MANIFEST_URL"] ?: System.getenv("APP_UPDATE_MANIFEST_URL") ?: ""
+    buildConfigField("String", "APP_UPDATE_URL", "\"${escapeBuildConfigString(appUpdateUrl)}\"")
+    buildConfigField(
+        "String",
+        "APP_UPDATE_MANIFEST_URL",
+        "\"${escapeBuildConfigString(appUpdateManifestUrl)}\"",
+    )
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -76,6 +111,8 @@ secrets {
   propertiesFileName = ".env"
   defaultPropertiesFileName = ".env.example"
   ignoreList.add("FIREBASE_APPCHECK_DEBUG_TOKEN")
+  ignoreList.add("APP_UPDATE_URL")
+  ignoreList.add("APP_UPDATE_MANIFEST_URL")
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
