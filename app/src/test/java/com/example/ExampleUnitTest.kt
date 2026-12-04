@@ -417,4 +417,65 @@ class ExampleUnitTest {
     assertTrue(ControlLayoutConfig.presetFor("Left-Handed").leftHanded)
     assertTrue(ControlLayoutConfig.presetFor("Joystick Pro").virtualJoystick)
   }
+
+  @Test
+  fun baitGemTrapsKillPlayerAndBossDualShockwavesWork() {
+    val audio = NoOpAudio()
+    var deaths = 0
+    val engine =
+      GameEngine(
+        audio = audio,
+        callbacks =
+          object : GameEngineCallbacks {
+            override fun onDeath(levelDeaths: Int, modeGameOver: Boolean) {
+              deaths = levelDeaths
+            }
+
+            override fun onWin(
+              levelId: Int,
+              deaths: Int,
+              timeSec: Float,
+              ghostJson: String,
+              unlockedSecretId: Int?,
+              gemsBonus: Int,
+              bossDefeated: Boolean,
+            ) {}
+
+            override fun onVibrate(ms: Long) {}
+          },
+      )
+
+    val baitLevel =
+      LevelDef(
+        id = 995,
+        world = 1,
+        name = "BAIT GEM TEST",
+        width = 960f,
+        spawn = Point2f(60f, 380f),
+        exit = ExitDoor(860f, 388f),
+        solids = listOf(RectBlock(0f, 440f, 960f, 100f)),
+        secretGems = listOf(SecretGem(170f, 422f, isTrap = true)),
+        boss = BossConfig("TEST TITAN", x = 600f, y = 364f, hp = 4, arenaLeft = 350f, arenaRight = 900f),
+      )
+    engine.loadLevel(baitLevel, GameMode.CLASSIC)
+    repeat(30) { engine.step(GameEngine.FIXED_DT, idleInput(), GraphicsQuality.MEDIUM) }
+
+    // Walk into indistinguishable bait gem -> must kill player cleanly!
+    repeat(60) {
+      if (!engine.state!!.player.dead) {
+        engine.step(GameEngine.FIXED_DT, idleInput(right = true), GraphicsQuality.MEDIUM)
+      }
+    }
+    assertTrue("Touching bait gem with isTrap=true must kill player", engine.state!!.player.dead)
+    assertEquals(1, deaths)
+
+    // Verify boss dual shockwave expands in both directions on slam
+    val boss = engine.state!!.boss!!
+    boss.actionTimer = 0.01f
+    repeat(180) {
+      com.example.game.engine.SmartAiSystem.updateBoss(boss, 500f, 400f, GameEngine.FIXED_DT, 1f) {}
+    }
+    assertTrue("Boss shockwaveLeftX must travel left of boss", boss.shockwaveLeftX < boss.x)
+    assertTrue("Boss shockwaveRightX must travel right of boss", boss.shockwaveRightX > boss.x)
+  }
 }

@@ -2,7 +2,7 @@ package com.example.game.model
 
 enum class GameMode(val title: String, val subtitle: String) {
   CLASSIC("CLASSIC", "220 levels across 12 treacherous worlds"),
-  NIGHTMARE("NIGHTMARE", "1.25x faster traps, zero mercy"),
+  NIGHTMARE("NIGHTMARE", "1.40x faster traps, zero mercy"),
   TIME_ATTACK("TIME ATTACK", "Beat the target par clock before time runs out"),
   SURVIVAL("SURVIVAL", "Endless procedural gauntlets on 1 life"),
   BOSS_RUSH("BOSS RUSH", "Consecutive world boss encounters"),
@@ -339,6 +339,7 @@ data class SecretGem(
   val x: Float,
   val y: Float,
   val unlocksSecretLevelId: Int? = null,
+  val isTrap: Boolean = false,
 )
 
 data class FakeExit(

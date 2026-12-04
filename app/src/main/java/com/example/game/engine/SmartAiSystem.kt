@@ -23,15 +23,16 @@ data class RuntimeBoss(
   var y: Float,
   val w: Float = 64f,
   val h: Float = 68f,
-  var vx: Float = 110f,
+  var vx: Float = 145f,
   var vy: Float = 0f,
   var hp: Int,
   val maxHp: Int,
   var hurtTimer: Float = 0f,
-  var actionTimer: Float = 2.0f,
-  var shockwaveX: Float = -999f,
+  var actionTimer: Float = 1.7f,
+  var shockwaveActive: Boolean = false,
+  var shockwaveLeftX: Float = -999f,
+  var shockwaveRightX: Float = -999f,
   var shockwaveY: Float = 0f,
-  var shockwaveDir: Int = 0,
   var defeated: Boolean = false,
 )
 
@@ -53,7 +54,7 @@ object SmartAiSystem {
 
       when (e.spawn.kind) {
         EnemyKind.PATROL -> {
-          val chaseBoost = if (absDx < 180f && abs(dy) < 40f) 1.35f else 1f
+          val chaseBoost = if (absDx < 220f && abs(dy) < 60f) 1.55f else 1.15f
           if (e.vx == 0f) e.vx = e.spawn.speed
           e.x += sign(e.vx) * e.spawn.speed * chaseBoost * speedMul * dt
           if (e.x <= e.spawn.patrolLeft) {
@@ -66,33 +67,47 @@ object SmartAiSystem {
           e.facing = if (e.vx >= 0f) 1 else -1
         }
         EnemyKind.STALKER -> {
-          // Intelligent pursuit within range, respects ledge bounds
-          val desiredDir = if (absDx > 8f) sign(dx) else e.facing.toFloat()
-          val speed = if (absDx < 240f) e.spawn.speed * 1.4f else e.spawn.speed * 0.7f
+          // Aggressive pursuit within range + surprise jump intercept if player hops over
+          val desiredDir = if (absDx > 6f) sign(dx) else e.facing.toFloat()
+          val speed = if (absDx < 280f) e.spawn.speed * 1.65f else e.spawn.speed * 0.9f
           e.vx = desiredDir * speed * speedMul
           e.x = (e.x + e.vx * dt).coerceIn(e.spawn.patrolLeft, e.spawn.patrolRight - e.w)
           e.facing = if (desiredDir >= 0f) 1 else -1
+
+          e.jumpCooldown -= dt
+          if (absDx < 85f && dy < -16f && e.jumpCooldown <= 0f && e.y >= e.spawn.y - 1f && e.vy == 0f) {
+            e.vy = -345f
+            e.jumpCooldown = 1.25f
+          }
+          if (e.y < e.spawn.y || e.vy < 0f) {
+            e.vy += 1400f * dt
+            e.y += e.vy * dt
+            if (e.y >= e.spawn.y) {
+              e.y = e.spawn.y
+              e.vy = 0f
+            }
+          }
         }
         EnemyKind.JUMPER -> {
-          // Patrols AND reacts by jumping when player jumps nearby
-          if (e.vx == 0f) e.vx = e.spawn.speed * 0.9f
-          e.x += sign(e.vx) * e.spawn.speed * 0.9f * speedMul * dt
+          // Patrols fast AND intercepts player jump arcs aggressively
+          if (e.vx == 0f) e.vx = e.spawn.speed * 1.15f
+          e.x += sign(e.vx) * e.spawn.speed * 1.15f * speedMul * dt
           if (e.x <= e.spawn.patrolLeft) {
             e.x = e.spawn.patrolLeft
-            e.vx = e.spawn.speed * 0.9f
+            e.vx = e.spawn.speed * 1.15f
           } else if (e.x + e.w >= e.spawn.patrolRight) {
             e.x = e.spawn.patrolRight - e.w
-            e.vx = -e.spawn.speed * 0.9f
+            e.vx = -e.spawn.speed * 1.15f
           }
           e.facing = if (e.vx >= 0f) 1 else -1
 
           e.jumpCooldown -= dt
-          val playerJumpingNearby = absDx < 150f && playerVy < -120f
+          val playerJumpingNearby = absDx < 200f && playerVy < -90f
           if ((e.jumpCooldown <= 0f || playerJumpingNearby) && e.y >= e.spawn.y - 1f && e.vy == 0f) {
-            e.vy = -460f
-            e.jumpCooldown = 1.6f
+            e.vy = -510f
+            e.jumpCooldown = 1.15f
           }
-          e.vy += 1400f * dt
+          e.vy += 1450f * dt
           e.y += e.vy * dt
           if (e.y >= e.spawn.y) {
             e.y = e.spawn.y
@@ -114,36 +129,39 @@ object SmartAiSystem {
     if (boss == null || boss.defeated) return
     if (boss.hurtTimer > 0f) boss.hurtTimer = (boss.hurtTimer - dt).coerceAtLeast(0f)
 
-    // Move toward player horizontally with adaptive phase speed
-    val phaseBoost = 1f + (boss.maxHp - boss.hp) * 0.18f
+    // Aggressive tracking + rage phase acceleration
+    val phaseBoost = 1f + (boss.maxHp - boss.hp) * 0.24f
     val dir = if (playerX > boss.x + boss.w * 0.5f) 1f else -1f
-    boss.vx = dir * 125f * phaseBoost * speedMul
+    boss.vx = dir * 155f * phaseBoost * speedMul
     boss.x = (boss.x + boss.vx * dt).coerceIn(boss.config.arenaLeft, boss.config.arenaRight - boss.w)
 
-    // Periodic leap & ground-pound shockwave
+    // Frequent leap & dual ground-pound shockwaves
     boss.actionTimer -= dt * phaseBoost * speedMul
     if (boss.actionTimer <= 0f && boss.vy == 0f && boss.y >= boss.config.y - 1f) {
-      boss.vy = -520f
-      boss.actionTimer = 2.4f
+      boss.vy = -560f
+      boss.actionTimer = 1.85f
     }
 
     if (boss.y < boss.config.y || boss.vy < 0f) {
-      boss.vy += 1450f * dt
+      boss.vy += 1550f * dt
       boss.y += boss.vy * dt
       if (boss.y >= boss.config.y) {
         boss.y = boss.config.y
         boss.vy = 0f
-        boss.shockwaveX = boss.x + boss.w * 0.5f
+        boss.shockwaveActive = true
+        boss.shockwaveLeftX = boss.x + boss.w * 0.25f
+        boss.shockwaveRightX = boss.x + boss.w * 0.75f
         boss.shockwaveY = boss.y + boss.h - 14f
-        boss.shockwaveDir = if (playerX < boss.x) -1 else 1
         onSlam()
       }
     }
 
-    if (boss.shockwaveDir != 0) {
-      boss.shockwaveX += boss.shockwaveDir * 310f * speedMul * dt
-      if (boss.shockwaveX < boss.config.arenaLeft - 80f || boss.shockwaveX > boss.config.arenaRight + 80f) {
-        boss.shockwaveDir = 0
+    if (boss.shockwaveActive) {
+      val swSpeed = 380f * phaseBoost.coerceAtMost(1.5f) * speedMul * dt
+      boss.shockwaveLeftX -= swSpeed
+      boss.shockwaveRightX += swSpeed
+      if (boss.shockwaveLeftX < boss.config.arenaLeft - 90f && boss.shockwaveRightX > boss.config.arenaRight + 90f) {
+        boss.shockwaveActive = false
       }
     }
   }

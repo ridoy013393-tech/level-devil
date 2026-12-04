@@ -149,8 +149,8 @@ class GameEngine(
 
     val speedMul =
       when (st.mode) {
-        GameMode.NIGHTMARE -> 1.25f
-        GameMode.PRACTICE -> 0.90f
+        GameMode.NIGHTMARE -> 1.40f
+        GameMode.PRACTICE -> 0.88f
         else -> 1.0f
       }
 
@@ -279,7 +279,7 @@ class GameEngine(
     }
 
     if (p.onGround) {
-      p.coyoteTimer = if (st.deaths >= 5 && st.mode != GameMode.NIGHTMARE) COYOTE_TIME * 1.25f else COYOTE_TIME
+      p.coyoteTimer = COYOTE_TIME
       p.jumpsRemaining = maxJumps
       p.jumpCutApplied = false
     } else {
@@ -424,10 +424,15 @@ class GameEngine(
       }
     }
 
-    // Secret Gems
+    // Secret Gems & Indistinguishable Mimic Bait Gems
     for (sg in st.secretGems) {
       if (!sg.collected && hypot((p.x + p.w * 0.5f) - sg.def.x, (p.y + p.h * 0.5f) - sg.def.y) < 24f) {
         sg.collected = true
+        if (sg.def.isTrap) {
+          audio.playSfx(SfxType.SPIKE)
+          triggerDeath(st, "BAIT GEM TRAP! 💎💀")
+          return
+        }
         st.collectedGemsCount += 3
         sg.def.unlocksSecretLevelId?.let { secId ->
           st.unlockedSecretLevelId = secId
@@ -504,7 +509,7 @@ class GameEngine(
       }
     }
     for (hs in st.hiddenSpikes) {
-      if (hs.active && hs.extend > 0.35f && overlap(p.x + 3f, p.y + 3f, p.w - 6f, p.h - 6f, hs.def.x + 3f, hs.def.y + 3f, hs.def.w - 6f, hs.def.h - 6f)) {
+      if (hs.active && hs.extend > 0.16f && overlap(p.x + 3f, p.y + 3f, p.w - 6f, p.h - 6f, hs.def.x + 3f, hs.def.y + 3f, hs.def.w - 6f, hs.def.h - 6f)) {
         audio.playSfx(SfxType.SPIKE)
         triggerDeath(st, "SURPRISE SPIKES! 😈")
         return true
@@ -558,7 +563,10 @@ class GameEngine(
 
       st.boss?.let { b ->
         if (!b.defeated) {
-          if (b.shockwaveDir != 0 && hypot((p.x + p.w * 0.5f) - b.shockwaveX, (p.y + p.h * 0.5f) - b.shockwaveY) < 18f) {
+          if (b.shockwaveActive &&
+            (hypot((p.x + p.w * 0.5f) - b.shockwaveLeftX, (p.y + p.h * 0.5f) - b.shockwaveY) < 18f ||
+              hypot((p.x + p.w * 0.5f) - b.shockwaveRightX, (p.y + p.h * 0.5f) - b.shockwaveY) < 18f)
+          ) {
             triggerDeath(st, "BOSS SHOCKWAVE!")
             return true
           }
@@ -682,7 +690,7 @@ class GameEngine(
         hs.delayTimer -= dt * speedMul
         if (hs.delayTimer <= 0f) hs.active = true
       }
-      if (hs.active && hs.extend < 1f) hs.extend = min(1f, hs.extend + dt * 16f)
+      if (hs.active && hs.extend < 1f) hs.extend = min(1f, hs.extend + dt * 26f)
     }
 
     for (s in st.saws) {
@@ -713,21 +721,21 @@ class GameEngine(
           if (cr.y >= cr.def.y + cr.def.dropDist) {
             cr.y = cr.def.y + cr.def.dropDist
             cr.state = 2
-            cr.waitTimer = 0.48f
+            cr.waitTimer = 0.28f
             st.shake = max(st.shake, 7f)
             spawnParticles(st, cr.def.x + cr.def.w * 0.5f, cr.y + cr.def.h, 10, 0xFFFF7B00.toInt(), 160f, quality)
             audio.playSfx(SfxType.LAND, rate = 0.7f)
           }
         }
         2 -> { cr.waitTimer -= dt; if (cr.waitTimer <= 0f) cr.state = 3 }
-        3 -> { cr.y -= 155f * speedMul * dt; if (cr.y <= cr.def.y) { cr.y = cr.def.y; cr.state = 0 } }
+        3 -> { cr.y -= 215f * speedMul * dt; if (cr.y <= cr.def.y) { cr.y = cr.def.y; cr.state = 0 } }
       }
     }
 
     for (ls in st.lasers) {
       val cycle = ls.def.cycle / speedMul
       val onDur = ls.def.onDuration / speedMul
-      val warnDur = 0.65f / speedMul
+      val warnDur = 0.42f / speedMul
       ls.phase = (ls.phase + dt) % cycle
       val wasActive = ls.active
       ls.active = ls.phase >= cycle - onDur
@@ -758,19 +766,30 @@ class GameEngine(
 
     for (fe in st.fakeExits) {
       if (fe.gone) continue
-      if (!fe.triggered && hypot(px - (fe.x + fe.def.w * 0.5f), py - (fe.y + fe.def.h * 0.5f)) < 74f) {
+      if (!fe.triggered && hypot(px - (fe.x + fe.def.w * 0.5f), py - (fe.y + fe.def.h * 0.5f)) < 58f) {
         fe.triggered = true
-        audio.playSfx(SfxType.TRAP)
         when (fe.def.mode) {
-          FakeExitMode.SPIKES -> { fe.spikeActive = true; showToast(st, "FAKE EXIT! 😈") }
-          FakeExitMode.FLEE -> { fe.fleeTimer = 0.35f; showToast(st, "TOO SLOW! 💨") }
-          FakeExitMode.DROP -> { fe.gone = true; showToast(st, "MIRAGE DOOR! 👻") }
+          FakeExitMode.SPIKES -> {
+            fe.spikeActive = true
+            audio.playSfx(SfxType.SPIKE)
+            showToast(st, "FAKE EXIT! 😈")
+          }
+          FakeExitMode.FLEE -> {
+            fe.fleeTimer = 0.35f
+            audio.playSfx(SfxType.TRAP)
+            showToast(st, "TOO SLOW! 💨")
+          }
+          FakeExitMode.DROP -> {
+            fe.gone = true
+            audio.playSfx(SfxType.TRAP)
+            showToast(st, "MIRAGE DOOR! 👻")
+          }
         }
       }
       if (fe.triggered && fe.def.mode == FakeExitMode.FLEE && fe.fleeTimer > 0f) {
         fe.fleeTimer -= dt
-        fe.x += 260f * dt
-        fe.y -= 130f * dt
+        fe.x += 360f * dt
+        fe.y -= 160f * dt
         if (fe.fleeTimer <= 0f) fe.gone = true
       }
     }

@@ -101,21 +101,29 @@ class WorldRenderer {
       paint.alpha = 255
     }
 
-    // Sliding blocks
+    // Sliding blocks (100% indistinguishable from normal solids before moving!)
     for (sb in state.slidingBlocks) {
+      if (quality.enableShadows && sb.y < 520f) {
+        paint.color = 0x38000000
+        canvas.drawRect(sb.x + 5f, sb.y + 6f, sb.x + sb.def.w + 5f, sb.y + sb.def.h + 6f, paint)
+      }
       paint.color = theme.platformFill
       canvas.drawRect(sb.x, sb.y, sb.x + sb.def.w, sb.y + sb.def.h, paint)
       paint.color = theme.accentColor
       canvas.drawRect(sb.x, sb.y, sb.x + sb.def.w, sb.y + 4f, paint)
     }
 
-    // Falling floors
+    // Falling floors (100% identical to normal solids until triggered!)
     for (f in state.fallings) {
       val jit = if (f.triggered && !f.falling) ((Math.random().toFloat() - 0.5f) * 4f) else 0f
+      if (quality.enableShadows && f.y < 520f && !f.falling) {
+        paint.color = 0x38000000
+        canvas.drawRect(f.def.x + jit + 5f, f.y + 6f, f.def.x + jit + f.def.w + 5f, f.y + f.def.h + 6f, paint)
+      }
       paint.color = theme.platformFill
       canvas.drawRect(f.def.x + jit, f.y, f.def.x + f.def.w + jit, f.y + f.def.h, paint)
-      paint.color = 0xFFFFB703.toInt()
-      canvas.drawRect(f.def.x + jit, f.y, f.def.x + f.def.w + jit, f.y + 3f, paint)
+      paint.color = if (f.triggered) 0xFFFF2A54.toInt() else theme.accentColor
+      canvas.drawRect(f.def.x + jit, f.y, f.def.x + f.def.w + jit, f.y + 4f, paint)
     }
 
     // Crumbling platforms
@@ -174,19 +182,11 @@ class WorldRenderer {
       canvas.drawRoundRect(rect, 4f, 4f, paint)
     }
 
-    // Static & Hidden Spikes
+    // Static & Hidden Spikes (Hidden spikes remain completely invisible until triggered!)
     for (sp in lvl.spikes) drawSpikes(canvas, sp.x, sp.y, sp.w, sp.h, sp.dir, 1f)
     for (hs in state.hiddenSpikes) {
       if (hs.active && hs.extend > 0f) {
         drawSpikes(canvas, hs.def.x, hs.def.y, hs.def.w, hs.def.h, hs.def.dir, hs.extend)
-      } else {
-        paint.color = 0x45FF2A54
-        when (hs.def.dir) {
-          SpikeDir.UP -> canvas.drawRect(hs.def.x + 4f, hs.def.y + hs.def.h - 2f, hs.def.x + hs.def.w - 4f, hs.def.y + hs.def.h, paint)
-          SpikeDir.DOWN -> canvas.drawRect(hs.def.x + 4f, hs.def.y, hs.def.x + hs.def.w - 4f, hs.def.y + 2f, paint)
-          SpikeDir.LEFT -> canvas.drawRect(hs.def.x + hs.def.w - 2f, hs.def.y + 4f, hs.def.x + hs.def.w, hs.def.y + hs.def.h - 4f, paint)
-          SpikeDir.RIGHT -> canvas.drawRect(hs.def.x, hs.def.y + 4f, hs.def.x + 2f, hs.def.y + hs.def.h - 4f, paint)
-        }
       }
     }
 
@@ -446,19 +446,6 @@ class WorldRenderer {
       textPaint.color = 0xFFFFB3C1.toInt()
       textPaint.textSize = 13f
       canvas.drawText(state.toastText, worldW * 0.5f, 81f, textPaint)
-    } else if (state.mode == GameMode.CLASSIC && state.level.id in 1..3 && state.elapsed < 5.5f) {
-      val tip =
-        when (state.level.id) {
-          1 -> "TIP: DOUBLE-TAP JUMP IN AIR • USE DASH"
-          2 -> "TIP: SOME EXIT DOORS ARE TRAPS!"
-          else -> "TIP: USE SLIDE TO DUCK LOW HAZARDS"
-        }
-      paint.color = 0xAA0F0B1E.toInt()
-      rect.set(worldW * 0.5f - 165f, 62f, worldW * 0.5f + 165f, 84f)
-      canvas.drawRoundRect(rect, 12f, 12f, paint)
-      textPaint.color = 0xFF00E5FF.toInt()
-      textPaint.textSize = 11f
-      canvas.drawText(tip, worldW * 0.5f, 77f, textPaint)
     }
 
     state.boss?.let { b ->
@@ -619,9 +606,13 @@ class WorldRenderer {
     canvas.drawRect(b.x + 14f, b.y + 22f, b.x + 26f, b.y + 32f, paint)
     canvas.drawRect(b.x + b.w - 26f, b.y + 22f, b.x + b.w - 14f, b.y + 32f, paint)
 
-    if (b.shockwaveDir != 0) {
+    if (b.shockwaveActive) {
       paint.color = 0xCCFF7B00.toInt()
-      canvas.drawCircle(b.shockwaveX, b.shockwaveY, 14f, paint)
+      canvas.drawCircle(b.shockwaveLeftX, b.shockwaveY, 14f, paint)
+      canvas.drawCircle(b.shockwaveRightX, b.shockwaveY, 14f, paint)
+      paint.color = 0xFFFFFFFF.toInt()
+      canvas.drawCircle(b.shockwaveLeftX, b.shockwaveY, 6f, paint)
+      canvas.drawCircle(b.shockwaveRightX, b.shockwaveY, 6f, paint)
     }
   }
 
@@ -747,10 +738,5 @@ class WorldRenderer {
     paint.color = if (locked) 0x66FF2A54 else 0xCC2EE59D.toInt()
     rect.set(x + 5f, y + 6f, x + w - 5f, y + h - 4f)
     canvas.drawRoundRect(rect, 5f, 5f, paint)
-
-    if (isFake && sin(animTime * 2.5f) > 0.92f) {
-      paint.color = 0xFFFF2A54.toInt()
-      canvas.drawRect(x + w * 0.5f - 2f, y + 10f, x + w * 0.5f + 2f, y + 14f, paint)
-    }
   }
 }
