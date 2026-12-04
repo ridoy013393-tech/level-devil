@@ -31,6 +31,7 @@ class GameSurfaceView(
   @Volatile var isPaused: Boolean = false
   @Volatile private var activeSkin: CharacterSkin = SkinCatalog.ALL.first()
   @Volatile private var activeQuality: GraphicsQuality = GraphicsQuality.HIGH
+  @Volatile private var activeControlConfig: ControlLayoutConfig = ControlLayoutConfig()
   @Volatile private var ghostFrames: List<GhostFrame> = emptyList()
   @Volatile private var showGhost: Boolean = true
   @Volatile private var hapticsEnabled: Boolean = true
@@ -57,27 +58,31 @@ class GameSurfaceView(
           }
 
           override fun onVibrate(ms: Long) {
-            if (!hapticsEnabled) return
-            try {
-              val vib =
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                  (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
-                } else {
-                  @Suppress("DEPRECATION")
-                  context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-                }
-              if (vib != null && vib.hasVibrator()) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                  vib.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
-                } else {
-                  @Suppress("DEPRECATION")
-                  vib.vibrate(ms)
-                }
-              }
-            } catch (_: Exception) {}
+            triggerHaptic(ms)
           }
         },
     )
+
+  private fun triggerHaptic(ms: Long) {
+    if (!hapticsEnabled) return
+    try {
+      val vib =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+          (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager)?.defaultVibrator
+        } else {
+          @Suppress("DEPRECATION")
+          context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+      if (vib != null && vib.hasVibrator()) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          vib.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+        } else {
+          @Suppress("DEPRECATION")
+          vib.vibrate(ms)
+        }
+      }
+    } catch (_: Exception) {}
+  }
 
   private val lock = Any()
 
@@ -93,6 +98,9 @@ class GameSurfaceView(
     touchController.onRestartTap = {
       synchronized(lock) { engine.fullRestart() }
     }
+    touchController.onPressHaptic = {
+      mainHandler.post { triggerHaptic(10L) }
+    }
   }
 
   fun configure(
@@ -104,6 +112,7 @@ class GameSurfaceView(
   ) {
     activeSkin = skin
     activeQuality = quality
+    activeControlConfig = controlLayout
     hapticsEnabled = controlLayout.hapticsEnabled
     touchController.applyConfig(controlLayout)
     ghostFrames = ghostData
@@ -173,7 +182,7 @@ class GameSurfaceView(
                 synchronized(lock) {
                   while (accumulator >= GameEngine.FIXED_DT) {
                     val snap = touchController.consumeSnapshot()
-                    engine.step(GameEngine.FIXED_DT, snap, activeQuality, visibleWorldW)
+                    engine.step(GameEngine.FIXED_DT, snap, activeQuality, visibleWorldW, activeControlConfig)
                     accumulator -= GameEngine.FIXED_DT
                   }
                   renderer.updateAmbient(rawDt, activeQuality)

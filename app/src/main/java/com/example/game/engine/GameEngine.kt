@@ -89,7 +89,13 @@ class GameEngine(
     levelTemplate?.let { loadLevel(it, activeMode, keepDeaths = false, keepCheckpoint = false) }
   }
 
-  fun step(dt: Float, input: InputSnapshot, quality: GraphicsQuality, visibleWorldW: Float = 960f) {
+  fun step(
+    dt: Float,
+    input: InputSnapshot,
+    quality: GraphicsQuality,
+    visibleWorldW: Float = 960f,
+    controlConfig: ControlLayoutConfig = ControlLayoutConfig(),
+  ) {
     val st = state ?: return
     st.visibleWorldWidth = visibleWorldW.coerceAtLeast(640f)
     st.animTime += dt
@@ -171,7 +177,7 @@ class GameEngine(
     }
 
     // Dash input
-    if (input.dashPressedEdge && p.dashCooldown <= 0f && p.dashTimer <= 0f) {
+    if (controlConfig.dashEnabled && input.dashPressedEdge && p.dashCooldown <= 0f && p.dashTimer <= 0f) {
       p.dashTimer = 0.16f
       p.dashCooldown = 0.85f
       p.vy = 0f
@@ -183,7 +189,7 @@ class GameEngine(
     }
 
     // Slide input (shrinks player height to 16f; checks ceiling clearance before standing back up!)
-    if (input.slideHeld && p.onGround && p.dashTimer <= 0f) {
+    if (controlConfig.slideEnabled && input.slideHeld && p.onGround && p.dashTimer <= 0f) {
       if (p.slideTimer <= 0f) {
         audio.playSfx(SfxType.SLIDE)
         if (p.gravityDir == 1) p.y += 14f
@@ -214,19 +220,21 @@ class GameEngine(
       }
     }
 
-    // Horizontal Movement (supports Reverse Curse & Ice World Friction!)
+    // Horizontal Movement (supports continuous Joystick axis, D-Pad, Reverse Curse & Ice World Friction!)
     if (p.dashTimer > 0f) {
       p.dashTimer = max(0f, p.dashTimer - dt)
       st.afterimages.add(Afterimage(p.x, p.y, p.w, p.h, 0.22f, p.facing))
     } else if (p.slideTimer <= 0f) {
-      var rawDir = (if (input.right) 1 else 0) - (if (input.left) 1 else 0)
-      if (st.curseTimer > 0f) rawDir = -rawDir
-      if (rawDir != 0) {
-        p.facing = rawDir
+      var axis = input.moveAxis.coerceIn(-1f, 1f)
+      if (axis == 0f) axis = ((if (input.right) 1f else 0f) - (if (input.left) 1f else 0f))
+      if (st.curseTimer > 0f) axis = -axis
+      if (abs(axis) > 0.08f) {
+        p.facing = if (axis > 0f) 1 else -1
+        val targetMax = MOVE_SPEED * abs(axis)
         val accel = if (p.onGround) GROUND_ACCEL else AIR_ACCEL
-        p.vx = (p.vx + rawDir * accel * dt).coerceIn(-MOVE_SPEED, MOVE_SPEED)
+        p.vx = (p.vx + sign(axis) * accel * dt).coerceIn(-targetMax, targetMax)
         if (p.onGround) {
-          p.walkPhase += dt * 18f
+          p.walkPhase += dt * 18f * abs(axis)
           p.stepSoundTimer -= dt
           if (p.stepSoundTimer <= 0f) {
             p.stepSoundTimer = 0.22f
@@ -242,8 +250,29 @@ class GameEngine(
       }
     }
 
-    // Jump + Double Jump
-    if (input.jumpPressedEdge) {
+    // Smart Auto-Jump when approaching gaps, walls, or visible spikes
+    val autoJumpEdge =
+      if (controlConfig.autoJumpEnabled && p.onGround && p.slideTimer <= 0f && abs(p.vx) > 40f) {
+        collectActiveSolids(st)
+        val dir = if (p.vx > 0f) 1 else -1
+        val frontX = if (dir > 0) p.x + p.w + 14f else p.x - 14f
+        val footY = if (p.gravityDir == 1) p.y + p.h + 8f else p.y - 8f
+        var groundAhead = false
+        var wallAhead = false
+        for (i in 0 until solidScratch.size) {
+          val s = solidScratch[i]
+          if (frontX >= s.x && frontX <= s.x + s.w && footY >= s.y && footY <= s.y + s.h) groundAhead = true
+          if (overlap(frontX - 4f, p.y + 4f, 8f, p.h - 8f, s.x, s.y, s.w, s.h)) wallAhead = true
+        }
+        val spikeAhead = st.level.spikes.any { sp -> overlap(frontX - 8f, p.y, 16f, p.h, sp.x, sp.y, sp.w, sp.h) }
+        !groundAhead || wallAhead || spikeAhead
+      } else {
+        false
+      }
+
+    // Jump + Double Jump (respects doubleJumpEnabled toggle)
+    val maxJumps = if (controlConfig.doubleJumpEnabled) 2 else 1
+    if (input.jumpPressedEdge || autoJumpEdge) {
       p.jumpBuffer = JUMP_BUFFER_TIME
     } else if (p.jumpBuffer > 0f) {
       p.jumpBuffer = max(0f, p.jumpBuffer - dt)
@@ -251,25 +280,28 @@ class GameEngine(
 
     if (p.onGround) {
       p.coyoteTimer = if (st.deaths >= 5 && st.mode != GameMode.NIGHTMARE) COYOTE_TIME * 1.25f else COYOTE_TIME
-      p.jumpsRemaining = 2
+      p.jumpsRemaining = maxJumps
       p.jumpCutApplied = false
     } else {
       p.coyoteTimer = max(0f, p.coyoteTimer - dt)
+      if (!controlConfig.doubleJumpEnabled && p.jumpsRemaining > 1) {
+        p.jumpsRemaining = 1
+      }
     }
 
     if (p.jumpBuffer > 0f) {
-      if (p.coyoteTimer > 0f && p.jumpsRemaining == 2) {
+      if (p.coyoteTimer > 0f && p.jumpsRemaining == maxJumps) {
         p.vy = JUMP_VEL * p.gravityDir
         p.onGround = false
         p.coyoteTimer = 0f
         p.jumpBuffer = 0f
-        p.jumpsRemaining = 1
+        p.jumpsRemaining = maxJumps - 1
         p.jumpCutApplied = false
         p.squashX = 0.78f
         p.squashY = 1.24f
         spawnParticles(st, p.x + p.w * 0.5f, p.y + p.h, 6, 0xFFD9D4F0.toInt(), 90f, quality)
         audio.playSfx(SfxType.JUMP)
-      } else if (p.jumpsRemaining > 0) {
+      } else if (controlConfig.doubleJumpEnabled && p.jumpsRemaining > 0) {
         p.vy = DOUBLE_JUMP_VEL * p.gravityDir
         p.jumpBuffer = 0f
         p.jumpsRemaining = 0
@@ -281,7 +313,7 @@ class GameEngine(
       }
     }
 
-    if (!input.jumpHeld && !p.jumpCutApplied) {
+    if (!input.jumpHeld && !autoJumpEdge && !p.jumpCutApplied) {
       if ((p.gravityDir == 1 && p.vy < -210f) || (p.gravityDir == -1 && p.vy > 210f)) {
         p.vy *= 0.54f
         p.jumpCutApplied = true

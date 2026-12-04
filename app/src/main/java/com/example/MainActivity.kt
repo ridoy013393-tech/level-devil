@@ -225,8 +225,11 @@ fun LevelDevilAppRoot(
         ControlCustomizationScreen(
           progress = progress,
           config = vm.toControlConfig(settings),
+          audioSink = vm.audioEngine,
           onBack = { vm.handleBackPressed() },
           onUpdateConfig = { cfg -> vm.updateControlSettings(cfg) },
+          onSaveProfile = { name, cfg -> vm.saveControlProfile(name, cfg) },
+          onLoadProfile = { name -> vm.loadControlProfile(name) },
         )
 
       AppScreen.Gameplay ->

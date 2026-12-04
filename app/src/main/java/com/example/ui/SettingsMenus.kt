@@ -2,30 +2,25 @@ package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.db.GameSettingsEntity
 import com.example.data.db.PlayerProgressEntity
-import com.example.game.model.ControlLayoutConfig
 import com.example.game.model.GraphicsQuality
 import com.example.ui.theme.*
 
@@ -74,7 +69,7 @@ fun AudioSettingsScreen(
         modifier = Modifier.height(48.dp).testTag("test_sfx_button"),
         colors = ButtonDefaults.buttonColors(containerColor = DevilCyan, contentColor = ObsidianDeep),
       ) {
-        Icon(Icons.Filled.VolumeUp, contentDescription = "Test Sound")
+        Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Test Sound")
         Spacer(Modifier.width(8.dp))
         Text("TEST SOUND EFFECT", fontWeight = FontWeight.Black)
       }
@@ -217,199 +212,5 @@ fun GraphicsSettingsScreen(
         TextButton(onClick = { showResetConfirm = false }) { Text("CANCEL", color = TextLight) }
       },
     )
-  }
-}
-
-@Composable
-fun ControlCustomizationScreen(
-  progress: PlayerProgressEntity,
-  config: ControlLayoutConfig,
-  onBack: () -> Unit,
-  onUpdateConfig: (ControlLayoutConfig) -> Unit,
-) {
-  BackHandler(onBack = onBack)
-
-  Column(modifier = Modifier.fillMaxSize().background(ObsidianDeep)) {
-    ScreenTopBar(
-      title = "CUSTOMIZE CONTROLS",
-      gems = progress.gems,
-      onBack = onBack,
-      trailingContent = {
-        OutlinedButton(
-          onClick = { onUpdateConfig(ControlLayoutConfig()) },
-          modifier = Modifier.height(48.dp).testTag("reset_controls_button"),
-          border = BorderStroke(1.dp, DevilCyan),
-          colors = ButtonDefaults.outlinedButtonColors(contentColor = DevilCyan),
-        ) {
-          Text("RESET DEFAULT", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-        }
-      },
-    )
-
-    Row(
-      modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 6.dp),
-      horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-      // Live Preview Box matching TouchController math
-      Surface(
-        modifier = Modifier.weight(1f).fillMaxHeight(),
-        shape = RoundedCornerShape(16.dp),
-        color = Color(0xFF0B0816),
-        border = BorderStroke(1.5.dp, DevilCyan.copy(alpha = 0.45f)),
-      ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-          Text(
-            text = "LIVE CONTROLLER PREVIEW",
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            color = TextLight.copy(alpha = 0.55f),
-          )
-          Canvas(modifier = Modifier.fillMaxSize()) {
-            val vw = size.width
-            val vh = size.height
-            val unit = (vh / 5.4f).coerceIn(24f, 52f) * config.buttonScale
-            val pad = (vh * 0.08f).coerceAtLeast(12f)
-            val lx = pad + config.leftPadOffsetX * (vw / 400f)
-            val ly = vh - pad - unit + config.leftPadOffsetY * (vh / 250f)
-            val alpha = config.buttonAlpha.coerceIn(0.25f, 1f)
-
-            // LEFT / RIGHT
-            drawRoundRect(
-              color = Color(0xFF281F4A).copy(alpha = alpha),
-              topLeft = Offset(lx, ly),
-              size = Size(unit * 1.05f, unit),
-              cornerRadius = CornerRadius(10f, 10f),
-            )
-            drawRoundRect(
-              color = Color.White.copy(alpha = alpha * 0.7f),
-              topLeft = Offset(lx, ly),
-              size = Size(unit * 1.05f, unit),
-              cornerRadius = CornerRadius(10f, 10f),
-              style = Stroke(width = 2f),
-            )
-            val rx = lx + unit * 1.22f
-            drawRoundRect(
-              color = Color(0xFF281F4A).copy(alpha = alpha),
-              topLeft = Offset(rx, ly),
-              size = Size(unit * 1.05f, unit),
-              cornerRadius = CornerRadius(10f, 10f),
-            )
-            drawRoundRect(
-              color = Color.White.copy(alpha = alpha * 0.7f),
-              topLeft = Offset(rx, ly),
-              size = Size(unit * 1.05f, unit),
-              cornerRadius = CornerRadius(10f, 10f),
-              style = Stroke(width = 2f),
-            )
-
-            // JUMP / DASH / SLIDE
-            val jSize = unit * 1.18f
-            val jx = vw - pad - jSize + config.rightPadOffsetX * (vw / 400f)
-            val jy = vh - pad - jSize + config.rightPadOffsetY * (vh / 250f)
-            drawCircle(
-              color = DevilCrimson.copy(alpha = alpha),
-              radius = jSize * 0.5f,
-              center = Offset(jx + jSize * 0.5f, jy + jSize * 0.5f),
-            )
-
-            val actSize = unit * 0.86f
-            val dx = jx - actSize - unit * 0.24f
-            val dy = jy + (jSize - actSize) * 0.45f
-            drawCircle(
-              color = Color(0xFF0096C7).copy(alpha = alpha),
-              radius = actSize * 0.5f,
-              center = Offset(dx + actSize * 0.5f, dy + actSize * 0.5f),
-            )
-
-            val sx = jx + (jSize - actSize) * 0.35f
-            val sy = jy - actSize - unit * 0.2f
-            drawCircle(
-              color = Color(0xFF7209B7).copy(alpha = alpha),
-              radius = actSize * 0.5f,
-              center = Offset(sx + actSize * 0.5f, sy + actSize * 0.5f),
-            )
-          }
-        }
-      }
-
-      // Sliders column
-      Column(
-        modifier = Modifier.weight(1.1f).fillMaxHeight().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        CompactControlSlider(
-          label = "Button Size (${(config.buttonScale * 100).toInt()}%)",
-          value = config.buttonScale,
-          range = 0.75f..1.35f,
-          onChange = { onUpdateConfig(config.copy(buttonScale = it)) },
-        )
-        CompactControlSlider(
-          label = "Transparency (${(config.buttonAlpha * 100).toInt()}%)",
-          value = config.buttonAlpha,
-          range = 0.25f..1.0f,
-          onChange = { onUpdateConfig(config.copy(buttonAlpha = it)) },
-        )
-        CompactControlSlider(
-          label = "D-Pad Horizontal Offset",
-          value = config.leftPadOffsetX,
-          range = -30f..70f,
-          onChange = { onUpdateConfig(config.copy(leftPadOffsetX = it)) },
-        )
-        CompactControlSlider(
-          label = "D-Pad Vertical Offset",
-          value = config.leftPadOffsetY,
-          range = -55f..30f,
-          onChange = { onUpdateConfig(config.copy(leftPadOffsetY = it)) },
-        )
-        CompactControlSlider(
-          label = "Action Pad Horizontal Offset",
-          value = config.rightPadOffsetX,
-          range = -70f..30f,
-          onChange = { onUpdateConfig(config.copy(rightPadOffsetX = it)) },
-        )
-        CompactControlSlider(
-          label = "Action Pad Vertical Offset",
-          value = config.rightPadOffsetY,
-          range = -55f..30f,
-          onChange = { onUpdateConfig(config.copy(rightPadOffsetY = it)) },
-        )
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text("Vibration Haptics", color = TextLight, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-          Switch(
-            checked = config.hapticsEnabled,
-            onCheckedChange = { onUpdateConfig(config.copy(hapticsEnabled = it)) },
-            modifier = Modifier.testTag("haptics_switch"),
-          )
-        }
-      }
-    }
-  }
-}
-
-@Composable
-private fun CompactControlSlider(
-  label: String,
-  value: Float,
-  range: ClosedFloatingPointRange<Float>,
-  onChange: (Float) -> Unit,
-) {
-  Surface(
-    shape = RoundedCornerShape(12.dp),
-    color = ObsidianSurface,
-  ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-      Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = TextLight)
-      Slider(
-        value = value.coerceIn(range.start, range.endInclusive),
-        onValueChange = onChange,
-        valueRange = range,
-        colors = SliderDefaults.colors(thumbColor = DevilAmber, activeTrackColor = DevilAmber),
-      )
-    }
   }
 }

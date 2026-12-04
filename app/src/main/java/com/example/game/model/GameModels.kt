@@ -404,11 +404,129 @@ data class LevelDef(
 )
 
 data class ControlLayoutConfig(
-  val buttonScale: Float = 1.0f, // 0.75..1.35
-  val buttonAlpha: Float = 0.80f, // 0.25..1.0
-  val leftPadOffsetX: Float = 0f, // -40..80 dp-like virtual units
-  val leftPadOffsetY: Float = 0f, // -60..40
+  val buttonScale: Float = 1.0f, // 0.50..1.50
+  val buttonAlpha: Float = 0.80f, // 0.20..1.00
+  val buttonSpacing: Float = 1.0f, // 0.75..1.45
+  val leftPadOffsetX: Float = 0f, // -60..80 virtual units
+  val leftPadOffsetY: Float = 0f, // -80..40 virtual units
   val rightPadOffsetX: Float = 0f,
   val rightPadOffsetY: Float = 0f,
+  val leftHanded: Boolean = false,
+  val virtualJoystick: Boolean = false,
   val hapticsEnabled: Boolean = true,
-)
+  val doubleJumpEnabled: Boolean = true,
+  val dashEnabled: Boolean = true,
+  val slideEnabled: Boolean = true,
+  val autoJumpEnabled: Boolean = false,
+  // Individual button drag offsets (in virtual dp-scaled units)
+  val leftBtnDx: Float = 0f,
+  val leftBtnDy: Float = 0f,
+  val rightBtnDx: Float = 0f,
+  val rightBtnDy: Float = 0f,
+  val jumpBtnDx: Float = 0f,
+  val jumpBtnDy: Float = 0f,
+  val dashBtnDx: Float = 0f,
+  val dashBtnDy: Float = 0f,
+  val slideBtnDx: Float = 0f,
+  val slideBtnDy: Float = 0f,
+  val activeProfile: String = "Default",
+) {
+  fun clamped(): ControlLayoutConfig =
+    copy(
+      buttonScale = buttonScale.coerceIn(0.50f, 1.50f),
+      buttonAlpha = buttonAlpha.coerceIn(0.20f, 1.00f),
+      buttonSpacing = buttonSpacing.coerceIn(0.75f, 1.45f),
+      leftPadOffsetX = leftPadOffsetX.coerceIn(-60f, 80f),
+      leftPadOffsetY = leftPadOffsetY.coerceIn(-80f, 40f),
+      rightPadOffsetX = rightPadOffsetX.coerceIn(-80f, 60f),
+      rightPadOffsetY = rightPadOffsetY.coerceIn(-80f, 40f),
+      leftBtnDx = leftBtnDx.coerceIn(-240f, 240f),
+      leftBtnDy = leftBtnDy.coerceIn(-200f, 160f),
+      rightBtnDx = rightBtnDx.coerceIn(-240f, 240f),
+      rightBtnDy = rightBtnDy.coerceIn(-200f, 160f),
+      jumpBtnDx = jumpBtnDx.coerceIn(-240f, 240f),
+      jumpBtnDy = jumpBtnDy.coerceIn(-200f, 160f),
+      dashBtnDx = dashBtnDx.coerceIn(-240f, 240f),
+      dashBtnDy = dashBtnDy.coerceIn(-200f, 160f),
+      slideBtnDx = slideBtnDx.coerceIn(-240f, 240f),
+      slideBtnDy = slideBtnDy.coerceIn(-200f, 160f),
+    )
+
+  fun toCompactString(): String =
+    listOf(
+      buttonScale,
+      buttonAlpha,
+      buttonSpacing,
+      leftPadOffsetX,
+      leftPadOffsetY,
+      rightPadOffsetX,
+      rightPadOffsetY,
+      if (leftHanded) 1 else 0,
+      if (virtualJoystick) 1 else 0,
+      if (hapticsEnabled) 1 else 0,
+      if (doubleJumpEnabled) 1 else 0,
+      if (dashEnabled) 1 else 0,
+      if (slideEnabled) 1 else 0,
+      if (autoJumpEnabled) 1 else 0,
+      leftBtnDx,
+      leftBtnDy,
+      rightBtnDx,
+      rightBtnDy,
+      jumpBtnDx,
+      jumpBtnDy,
+      dashBtnDx,
+      dashBtnDy,
+      slideBtnDx,
+      slideBtnDy,
+    ).joinToString("|")
+
+  companion object {
+    val PRESET_NAMES = listOf("Default", "Left-Handed", "Joystick Pro", "Custom 1", "Custom 2")
+
+    fun presetFor(name: String): ControlLayoutConfig =
+      when (name) {
+        "Left-Handed" -> ControlLayoutConfig(leftHanded = true, activeProfile = "Left-Handed")
+        "Joystick Pro" -> ControlLayoutConfig(virtualJoystick = true, buttonScale = 1.05f, activeProfile = "Joystick Pro")
+        "Custom 1" -> ControlLayoutConfig(buttonScale = 1.15f, buttonSpacing = 1.1f, activeProfile = "Custom 1")
+        "Custom 2" -> ControlLayoutConfig(buttonScale = 0.90f, buttonAlpha = 0.65f, activeProfile = "Custom 2")
+        else -> ControlLayoutConfig(activeProfile = "Default")
+      }
+
+    fun fromCompactString(raw: String, profileName: String): ControlLayoutConfig? {
+      val p = raw.split("|")
+      if (p.size < 24) return null
+      return try {
+        ControlLayoutConfig(
+          buttonScale = p[0].toFloat(),
+          buttonAlpha = p[1].toFloat(),
+          buttonSpacing = p[2].toFloat(),
+          leftPadOffsetX = p[3].toFloat(),
+          leftPadOffsetY = p[4].toFloat(),
+          rightPadOffsetX = p[5].toFloat(),
+          rightPadOffsetY = p[6].toFloat(),
+          leftHanded = p[7].toInt() == 1,
+          virtualJoystick = p[8].toInt() == 1,
+          hapticsEnabled = p[9].toInt() == 1,
+          doubleJumpEnabled = p[10].toInt() == 1,
+          dashEnabled = p[11].toInt() == 1,
+          slideEnabled = p[12].toInt() == 1,
+          autoJumpEnabled = p[13].toInt() == 1,
+          leftBtnDx = p[14].toFloat(),
+          leftBtnDy = p[15].toFloat(),
+          rightBtnDx = p[16].toFloat(),
+          rightBtnDy = p[17].toFloat(),
+          jumpBtnDx = p[18].toFloat(),
+          jumpBtnDy = p[19].toFloat(),
+          dashBtnDx = p[20].toFloat(),
+          dashBtnDy = p[21].toFloat(),
+          slideBtnDx = p[22].toFloat(),
+          slideBtnDy = p[23].toFloat(),
+          activeProfile = profileName,
+        ).clamped()
+      } catch (_: Exception) {
+        null
+      }
+    }
+  }
+}
+

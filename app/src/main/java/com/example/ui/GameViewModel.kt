@@ -393,19 +393,102 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun updateControlSettings(config: ControlLayoutConfig) {
+    val c = config.clamped()
     viewModelScope.launch {
       repo.updateSettings {
         it.copy(
-          buttonScale = config.buttonScale.coerceIn(0.75f, 1.35f),
-          buttonAlpha = config.buttonAlpha.coerceIn(0.25f, 1.0f),
-          leftPadOffsetX = config.leftPadOffsetX.coerceIn(-40f, 80f),
-          leftPadOffsetY = config.leftPadOffsetY.coerceIn(-60f, 40f),
-          rightPadOffsetX = config.rightPadOffsetX.coerceIn(-80f, 40f),
-          rightPadOffsetY = config.rightPadOffsetY.coerceIn(-60f, 40f),
-          hapticsEnabled = config.hapticsEnabled,
+          buttonScale = c.buttonScale,
+          buttonAlpha = c.buttonAlpha,
+          buttonSpacing = c.buttonSpacing,
+          leftPadOffsetX = c.leftPadOffsetX,
+          leftPadOffsetY = c.leftPadOffsetY,
+          rightPadOffsetX = c.rightPadOffsetX,
+          rightPadOffsetY = c.rightPadOffsetY,
+          hapticsEnabled = c.hapticsEnabled,
+          leftHanded = c.leftHanded,
+          virtualJoystick = c.virtualJoystick,
+          doubleJumpEnabled = c.doubleJumpEnabled,
+          dashEnabled = c.dashEnabled,
+          slideEnabled = c.slideEnabled,
+          autoJumpEnabled = c.autoJumpEnabled,
+          leftBtnDx = c.leftBtnDx,
+          leftBtnDy = c.leftBtnDy,
+          rightBtnDx = c.rightBtnDx,
+          rightBtnDy = c.rightBtnDy,
+          jumpBtnDx = c.jumpBtnDx,
+          jumpBtnDy = c.jumpBtnDy,
+          dashBtnDx = c.dashBtnDx,
+          dashBtnDy = c.dashBtnDy,
+          slideBtnDx = c.slideBtnDx,
+          slideBtnDy = c.slideBtnDy,
+          activeControlProfile = c.activeProfile,
         )
       }
     }
+  }
+
+  fun saveControlProfile(profileName: String, config: ControlLayoutConfig) {
+    playButtonSfx()
+    val c = config.clamped().copy(activeProfile = profileName)
+    viewModelScope.launch {
+      repo.updateSettings { s ->
+        val map = parseProfilesBlob(s.savedProfilesBlob).toMutableMap()
+        map[profileName] = c.toCompactString()
+        val blob = map.entries.joinToString(";;") { "${it.key}=${it.value}" }
+        s.copy(
+          buttonScale = c.buttonScale,
+          buttonAlpha = c.buttonAlpha,
+          buttonSpacing = c.buttonSpacing,
+          leftPadOffsetX = c.leftPadOffsetX,
+          leftPadOffsetY = c.leftPadOffsetY,
+          rightPadOffsetX = c.rightPadOffsetX,
+          rightPadOffsetY = c.rightPadOffsetY,
+          hapticsEnabled = c.hapticsEnabled,
+          leftHanded = c.leftHanded,
+          virtualJoystick = c.virtualJoystick,
+          doubleJumpEnabled = c.doubleJumpEnabled,
+          dashEnabled = c.dashEnabled,
+          slideEnabled = c.slideEnabled,
+          autoJumpEnabled = c.autoJumpEnabled,
+          leftBtnDx = c.leftBtnDx,
+          leftBtnDy = c.leftBtnDy,
+          rightBtnDx = c.rightBtnDx,
+          rightBtnDy = c.rightBtnDy,
+          jumpBtnDx = c.jumpBtnDx,
+          jumpBtnDy = c.jumpBtnDy,
+          dashBtnDx = c.dashBtnDx,
+          dashBtnDy = c.dashBtnDy,
+          slideBtnDx = c.slideBtnDx,
+          slideBtnDy = c.slideBtnDy,
+          activeControlProfile = profileName,
+          savedProfilesBlob = blob,
+        )
+      }
+      _toastMessage.value = "Saved profile '$profileName'"
+    }
+  }
+
+  fun loadControlProfile(profileName: String) {
+    playButtonSfx()
+    val s = settings.value
+    val map = parseProfilesBlob(s.savedProfilesBlob)
+    val loaded =
+      map[profileName]?.let { ControlLayoutConfig.fromCompactString(it, profileName) }
+        ?: ControlLayoutConfig.presetFor(profileName)
+    updateControlSettings(loaded)
+    _toastMessage.value = "Loaded profile '$profileName'"
+  }
+
+  private fun parseProfilesBlob(blob: String): Map<String, String> {
+    if (blob.isBlank()) return emptyMap()
+    val out = linkedMapOf<String, String>()
+    for (entry in blob.split(";;")) {
+      val idx = entry.indexOf('=')
+      if (idx > 0) {
+        out[entry.substring(0, idx)] = entry.substring(idx + 1)
+      }
+    }
+    return out
   }
 
   fun resetAllProgress() {
@@ -420,12 +503,30 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     ControlLayoutConfig(
       buttonScale = s.buttonScale,
       buttonAlpha = s.buttonAlpha,
+      buttonSpacing = s.buttonSpacing,
       leftPadOffsetX = s.leftPadOffsetX,
       leftPadOffsetY = s.leftPadOffsetY,
       rightPadOffsetX = s.rightPadOffsetX,
       rightPadOffsetY = s.rightPadOffsetY,
       hapticsEnabled = s.hapticsEnabled,
-    )
+      leftHanded = s.leftHanded,
+      virtualJoystick = s.virtualJoystick,
+      doubleJumpEnabled = s.doubleJumpEnabled,
+      dashEnabled = s.dashEnabled,
+      slideEnabled = s.slideEnabled,
+      autoJumpEnabled = s.autoJumpEnabled,
+      leftBtnDx = s.leftBtnDx,
+      leftBtnDy = s.leftBtnDy,
+      rightBtnDx = s.rightBtnDx,
+      rightBtnDy = s.rightBtnDy,
+      jumpBtnDx = s.jumpBtnDx,
+      jumpBtnDy = s.jumpBtnDy,
+      dashBtnDx = s.dashBtnDx,
+      dashBtnDy = s.dashBtnDy,
+      slideBtnDx = s.slideBtnDx,
+      slideBtnDy = s.slideBtnDy,
+      activeProfile = s.activeControlProfile,
+    ).clamped()
 
   fun toGraphicsQuality(s: GameSettingsEntity): GraphicsQuality =
     GraphicsQuality.entries.firstOrNull { it.name == s.graphicsQuality } ?: GraphicsQuality.HIGH

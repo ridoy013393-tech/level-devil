@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
   entities = [
@@ -12,7 +14,7 @@ import androidx.room.RoomDatabase
     AchievementEntity::class,
     GameSettingsEntity::class,
   ],
-  version = 1,
+  version = 2,
   exportSchema = false,
 )
 abstract class GameDatabase : RoomDatabase() {
@@ -20,6 +22,37 @@ abstract class GameDatabase : RoomDatabase() {
 
   companion object {
     @Volatile private var INSTANCE: GameDatabase? = null
+
+    private val MIGRATION_1_2 =
+      object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          val alters =
+            listOf(
+              "ALTER TABLE game_settings ADD COLUMN buttonSpacing REAL NOT NULL DEFAULT 1.0",
+              "ALTER TABLE game_settings ADD COLUMN leftHanded INTEGER NOT NULL DEFAULT 0",
+              "ALTER TABLE game_settings ADD COLUMN virtualJoystick INTEGER NOT NULL DEFAULT 0",
+              "ALTER TABLE game_settings ADD COLUMN doubleJumpEnabled INTEGER NOT NULL DEFAULT 1",
+              "ALTER TABLE game_settings ADD COLUMN dashEnabled INTEGER NOT NULL DEFAULT 1",
+              "ALTER TABLE game_settings ADD COLUMN slideEnabled INTEGER NOT NULL DEFAULT 1",
+              "ALTER TABLE game_settings ADD COLUMN autoJumpEnabled INTEGER NOT NULL DEFAULT 0",
+              "ALTER TABLE game_settings ADD COLUMN leftBtnDx REAL NOT NULL DEFAULT 0.0",
+              "ALTER TABLE game_settings ADD COLUMN leftBtnDy REAL NOT NULL DEFAULT 0.0",
+              "ALTER TABLE game_settings ADD COLUMN rightBtnDx REAL NOT NULL DEFAULT 0.0",
+              "ALTER TABLE game_settings ADD COLUMN rightBtnDy REAL NOT NULL DEFAULT 0.0",
+              "ALTER TABLE game_settings ADD COLUMN jumpBtnDx REAL NOT NULL DEFAULT 0.0",
+              "ALTER TABLE game_settings ADD COLUMN jumpBtnDy REAL NOT NULL DEFAULT 0.0",
+              "ALTER TABLE game_settings ADD COLUMN dashBtnDx REAL NOT NULL DEFAULT 0.0",
+              "ALTER TABLE game_settings ADD COLUMN dashBtnDy REAL NOT NULL DEFAULT 0.0",
+              "ALTER TABLE game_settings ADD COLUMN slideBtnDx REAL NOT NULL DEFAULT 0.0",
+              "ALTER TABLE game_settings ADD COLUMN slideBtnDy REAL NOT NULL DEFAULT 0.0",
+              "ALTER TABLE game_settings ADD COLUMN activeControlProfile TEXT NOT NULL DEFAULT 'Default'",
+              "ALTER TABLE game_settings ADD COLUMN savedProfilesBlob TEXT NOT NULL DEFAULT ''",
+            )
+          for (sql in alters) {
+            db.execSQL(sql)
+          }
+        }
+      }
 
     fun getInstance(context: Context): GameDatabase =
       INSTANCE
@@ -30,6 +63,7 @@ abstract class GameDatabase : RoomDatabase() {
                 GameDatabase::class.java,
                 "level_devil_pro.db",
               )
+              .addMigrations(MIGRATION_1_2)
               .fallbackToDestructiveMigration(true)
               .build()
               .also { INSTANCE = it }

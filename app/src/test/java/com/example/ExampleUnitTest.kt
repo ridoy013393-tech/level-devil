@@ -27,7 +27,8 @@ class ExampleUnitTest {
     jumpPressedEdge: Boolean = false,
     dashPressedEdge: Boolean = false,
     slideHeld: Boolean = false,
-  ) = InputSnapshot(left, right, jumpHeld, jumpPressedEdge, dashPressedEdge, slideHeld)
+    moveAxis: Float = (if (right) 1f else 0f) - (if (left) 1f else 0f),
+  ) = InputSnapshot(left, right, jumpHeld, jumpPressedEdge, dashPressedEdge, slideHeld, moveAxis)
 
   @Test
   fun nativeWavAudioAssetsExistAndValid() {
@@ -224,5 +225,196 @@ class ExampleUnitTest {
     // Release slide while STILL under the low ceiling -> must stay crouched instead of clipping into ceiling!
     repeat(20) { engine.step(GameEngine.FIXED_DT, idleInput(slideHeld = false), GraphicsQuality.MEDIUM, visibleWorldW = 1200f) }
     assertEquals("Player must remain crouched under ceiling", 16f, st.player.h, 0.1f)
+  }
+
+  @Test
+  fun simultaneousMultitouchCombosAndAnalogJoystickWork() {
+    val audio = NoOpAudio()
+    val engine =
+      GameEngine(
+        audio = audio,
+        callbacks =
+          object : GameEngineCallbacks {
+            override fun onDeath(levelDeaths: Int, modeGameOver: Boolean) {}
+            override fun onWin(
+              levelId: Int,
+              deaths: Int,
+              timeSec: Float,
+              ghostJson: String,
+              unlockedSecretId: Int?,
+              gemsBonus: Int,
+              bossDefeated: Boolean,
+            ) {}
+            override fun onVibrate(ms: Long) {}
+          },
+      )
+    val flatLevel =
+      LevelDef(
+        id = 997,
+        world = 1,
+        name = "COMBO TEST",
+        width = 960f,
+        spawn = Point2f(300f, 380f),
+        exit = ExitDoor(880f, 388f),
+        solids = listOf(RectBlock(0f, 440f, 960f, 100f)),
+      )
+    engine.loadLevel(flatLevel, GameMode.CLASSIC)
+    repeat(40) { engine.step(GameEngine.FIXED_DT, idleInput(), GraphicsQuality.MEDIUM) }
+    val st = engine.state!!
+
+    // Simultaneous LEFT + JUMP
+    val startX = st.player.x
+    engine.step(
+      GameEngine.FIXED_DT,
+      idleInput(left = true, jumpHeld = true, jumpPressedEdge = true),
+      GraphicsQuality.MEDIUM,
+    )
+    repeat(8) {
+      engine.step(GameEngine.FIXED_DT, idleInput(left = true, jumpHeld = true), GraphicsQuality.MEDIUM)
+    }
+    assertTrue("LEFT + JUMP must move left while airborne", st.player.x < startX && !st.player.onGround)
+
+    // Settle back on ground
+    repeat(90) { engine.step(GameEngine.FIXED_DT, idleInput(), GraphicsQuality.MEDIUM) }
+    assertTrue(st.player.onGround)
+
+    // Simultaneous RIGHT + JUMP
+    val midX = st.player.x
+    engine.step(
+      GameEngine.FIXED_DT,
+      idleInput(right = true, jumpHeld = true, jumpPressedEdge = true),
+      GraphicsQuality.MEDIUM,
+    )
+    repeat(8) {
+      engine.step(GameEngine.FIXED_DT, idleInput(right = true, jumpHeld = true), GraphicsQuality.MEDIUM)
+    }
+    assertTrue("RIGHT + JUMP must move right while airborne", st.player.x > midX && !st.player.onGround)
+
+    // Settle back on ground & test analog Virtual Joystick half-speed vs full-speed
+    repeat(90) { engine.step(GameEngine.FIXED_DT, idleInput(), GraphicsQuality.MEDIUM) }
+    repeat(30) {
+      engine.step(
+        GameEngine.FIXED_DT,
+        idleInput(right = true, moveAxis = 0.45f),
+        GraphicsQuality.MEDIUM,
+      )
+    }
+    val halfVx = st.player.vx
+    assertTrue("Analog joystick half-tilt should scale velocity proportionally", halfVx in 90f..140f)
+
+    // Simultaneous DASH + movement
+    engine.step(
+      GameEngine.FIXED_DT,
+      idleInput(right = true, dashPressedEdge = true),
+      GraphicsQuality.MEDIUM,
+    )
+    assertTrue("DASH + RIGHT must burst velocity above normal run speed", st.player.vx > 500f)
+  }
+
+  @Test
+  fun controlTogglesAndAutoJumpBehaveCorrectly() {
+    val audio = NoOpAudio()
+    val engine =
+      GameEngine(
+        audio = audio,
+        callbacks =
+          object : GameEngineCallbacks {
+            override fun onDeath(levelDeaths: Int, modeGameOver: Boolean) {}
+            override fun onWin(
+              levelId: Int,
+              deaths: Int,
+              timeSec: Float,
+              ghostJson: String,
+              unlockedSecretId: Int?,
+              gemsBonus: Int,
+              bossDefeated: Boolean,
+            ) {}
+            override fun onVibrate(ms: Long) {}
+          },
+      )
+    val gapLevel =
+      LevelDef(
+        id = 996,
+        world = 1,
+        name = "TOGGLE & AUTOJUMP TEST",
+        width = 960f,
+        spawn = Point2f(60f, 380f),
+        exit = ExitDoor(860f, 388f),
+        // Pit gap between x=240..330
+        solids =
+          listOf(
+            RectBlock(0f, 440f, 240f, 100f),
+            RectBlock(330f, 440f, 630f, 100f),
+          ),
+      )
+    engine.loadLevel(gapLevel, GameMode.CLASSIC)
+    repeat(40) { engine.step(GameEngine.FIXED_DT, idleInput(), GraphicsQuality.MEDIUM) }
+    val st = engine.state!!
+
+    // Disable Double Jump, Dash, and Slide -> none should activate
+    val disabledCfg =
+      ControlLayoutConfig(
+        doubleJumpEnabled = false,
+        dashEnabled = false,
+        slideEnabled = false,
+      )
+    engine.step(GameEngine.FIXED_DT, idleInput(dashPressedEdge = true), GraphicsQuality.MEDIUM, controlConfig = disabledCfg)
+    assertFalse("Dash must stay disabled when dashEnabled=false", audio.played.contains(SfxType.DASH))
+
+    engine.step(GameEngine.FIXED_DT, idleInput(slideHeld = true), GraphicsQuality.MEDIUM, controlConfig = disabledCfg)
+    assertEquals("Slide must stay disabled when slideEnabled=false", 30f, st.player.h, 0.1f)
+
+    engine.step(GameEngine.FIXED_DT, idleInput(jumpHeld = true, jumpPressedEdge = true), GraphicsQuality.MEDIUM, controlConfig = disabledCfg)
+    repeat(10) { engine.step(GameEngine.FIXED_DT, idleInput(jumpHeld = true), GraphicsQuality.MEDIUM, controlConfig = disabledCfg) }
+    engine.step(GameEngine.FIXED_DT, idleInput(jumpHeld = true, jumpPressedEdge = true), GraphicsQuality.MEDIUM, controlConfig = disabledCfg)
+    assertFalse("Double jump must stay disabled when doubleJumpEnabled=false", audio.played.contains(SfxType.DOUBLE_JUMP))
+
+    // Wait to land back at spawn, then run right across the pit gap with autoJumpEnabled=true (no manual jump input!)
+    repeat(90) { engine.step(GameEngine.FIXED_DT, idleInput(), GraphicsQuality.MEDIUM) }
+    audio.played.clear()
+    val autoCfg = ControlLayoutConfig(autoJumpEnabled = true)
+    repeat(160) {
+      engine.step(GameEngine.FIXED_DT, idleInput(right = true), GraphicsQuality.MEDIUM, controlConfig = autoCfg)
+    }
+    assertTrue("Auto Jump should trigger jump at pit edge", audio.played.contains(SfxType.JUMP))
+    assertTrue("Auto Jump should safely carry player across pit", st.player.x > 330f && !st.player.dead)
+  }
+
+  @Test
+  fun controlLayoutConfigSerializationPresetsAndBounds() {
+    val extreme =
+      ControlLayoutConfig(
+        buttonScale = 2.5f,
+        buttonAlpha = 0.05f,
+        buttonSpacing = 3.0f,
+      ).clamped()
+    assertEquals(1.50f, extreme.buttonScale, 0.001f)
+    assertEquals(0.20f, extreme.buttonAlpha, 0.001f)
+    assertEquals(1.45f, extreme.buttonSpacing, 0.001f)
+
+    val custom =
+      ControlLayoutConfig(
+        buttonScale = 1.25f,
+        buttonAlpha = 0.72f,
+        buttonSpacing = 1.15f,
+        leftHanded = true,
+        virtualJoystick = true,
+        hapticsEnabled = false,
+        doubleJumpEnabled = false,
+        dashEnabled = true,
+        slideEnabled = false,
+        autoJumpEnabled = true,
+        leftBtnDx = 22f,
+        jumpBtnDy = -45f,
+        activeProfile = "Custom 1",
+      )
+    val serialized = custom.toCompactString()
+    val restored = ControlLayoutConfig.fromCompactString(serialized, "Custom 1")
+    assertNotNull(restored)
+    assertEquals(custom, restored)
+
+    assertEquals(5, ControlLayoutConfig.PRESET_NAMES.size)
+    assertTrue(ControlLayoutConfig.presetFor("Left-Handed").leftHanded)
+    assertTrue(ControlLayoutConfig.presetFor("Joystick Pro").virtualJoystick)
   }
 }

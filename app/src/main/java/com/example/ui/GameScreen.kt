@@ -4,8 +4,11 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -182,7 +185,7 @@ private fun PauseOverlay(
                 border = BorderStroke(1.dp, DevilAmber.copy(alpha = 0.7f)),
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = DevilAmber),
               ) {
-                Icon(Icons.Filled.VolumeUp, contentDescription = "Audio", modifier = Modifier.size(18.dp))
+                Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "Audio", modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("AUDIO", fontWeight = FontWeight.Bold, fontSize = 12.sp)
               }
@@ -250,19 +253,36 @@ private fun PauseOverlay(
           }
 
           PauseTab.CONTROLS -> {
-            CompactPauseSlider("Button Size (${(controlConfig.buttonScale * 100).toInt()}%)", controlConfig.buttonScale, 0.75f..1.35f) {
-              onUpdateControls(controlConfig.copy(buttonScale = it))
-            }
-            CompactPauseSlider("Transparency (${(controlConfig.buttonAlpha * 100).toInt()}%)", controlConfig.buttonAlpha, 0.25f..1.0f) {
-              onUpdateControls(controlConfig.copy(buttonAlpha = it))
-            }
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              horizontalArrangement = Arrangement.SpaceBetween,
-              verticalAlignment = Alignment.CenterVertically,
+            Column(
+              modifier = Modifier.fillMaxWidth().heightIn(max = 215.dp).verticalScroll(rememberScrollState()),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-              Text("Vibration Haptics", color = TextLight, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-              Switch(
+              CompactPauseSlider(
+                "Button Size (${(controlConfig.buttonScale * 100).toInt()}%)",
+                controlConfig.buttonScale,
+                0.50f..1.50f,
+              ) {
+                onUpdateControls(controlConfig.copy(buttonScale = it))
+              }
+              CompactPauseSlider(
+                "Opacity (${(controlConfig.buttonAlpha * 100).toInt()}%)",
+                controlConfig.buttonAlpha,
+                0.20f..1.00f,
+              ) {
+                onUpdateControls(controlConfig.copy(buttonAlpha = it))
+              }
+              CompactPauseSwitch(
+                label = "Virtual Joystick",
+                checked = controlConfig.virtualJoystick,
+                onCheckedChange = { onUpdateControls(controlConfig.copy(virtualJoystick = it)) },
+              )
+              CompactPauseSwitch(
+                label = "Auto Jump",
+                checked = controlConfig.autoJumpEnabled,
+                onCheckedChange = { onUpdateControls(controlConfig.copy(autoJumpEnabled = it)) },
+              )
+              CompactPauseSwitch(
+                label = "Vibration",
                 checked = controlConfig.hapticsEnabled,
                 onCheckedChange = { onUpdateControls(controlConfig.copy(hapticsEnabled = it)) },
               )
@@ -276,6 +296,22 @@ private fun PauseOverlay(
         }
       }
     }
+  }
+}
+
+@Composable
+private fun CompactPauseSwitch(
+  label: String,
+  checked: Boolean,
+  onCheckedChange: (Boolean) -> Unit,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(label, color = TextLight, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    Switch(checked = checked, onCheckedChange = onCheckedChange)
   }
 }
 
