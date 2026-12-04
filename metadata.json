@@ -1,0 +1,6 @@
+{
+  "name": "Level Devil Pro",
+  "description": "A challenging 2D troll platformer game with 100 levels of surprise traps, physics-based action, synthesized audio, and full offline play.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
