@@ -341,9 +341,24 @@ object AppUpdateHelper {
   fun openExternalDownloadUrl(context: Context, rawUrl: String): Boolean {
     val clean = normalizeUrl(rawUrl)
     if (!isValidHttpsUrl(clean)) return false
+    val uri = Uri.parse(clean)
+    try {
+      val chromeIntent =
+        Intent(Intent.ACTION_VIEW, uri).apply {
+          setPackage("com.android.chrome")
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+      context.startActivity(chromeIntent)
+      return true
+    } catch (_: ActivityNotFoundException) {
+      // Chrome not installed; fall back to system browser
+    } catch (_: Exception) {
+      // Fall back to system browser
+    }
+
     return try {
       val intent =
-        Intent(Intent.ACTION_VIEW, Uri.parse(clean)).apply {
+        Intent(Intent.ACTION_VIEW, uri).apply {
           addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
       context.startActivity(intent)
@@ -352,22 +367,6 @@ object AppUpdateHelper {
       false
     } catch (_: Exception) {
       false
-    }
-  }
-
-  fun openPlayStoreListing(context: Context): Boolean {
-    val pkg = context.packageName
-    return try {
-      val marketIntent =
-        Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$pkg")).apply {
-          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-      context.startActivity(marketIntent)
-      true
-    } catch (_: ActivityNotFoundException) {
-      openExternalDownloadUrl(context, "https://play.google.com/store/apps/details?id=$pkg")
-    } catch (_: Exception) {
-      openExternalDownloadUrl(context, "https://play.google.com/store/apps/details?id=$pkg")
     }
   }
 }

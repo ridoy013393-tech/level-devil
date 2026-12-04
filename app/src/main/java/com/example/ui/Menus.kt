@@ -39,7 +39,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.example.BuildConfig
 import com.example.data.db.LevelRecordEntity
 import com.example.data.db.PlayerProgressEntity
 import com.example.game.levels.LevelCatalog
@@ -573,7 +572,8 @@ fun MainMenuScreen(
   onOpenAudioSettings: () -> Unit,
   onOpenGraphicsSettings: () -> Unit,
   onOpenControlCustomization: () -> Unit,
-  onOpenAppUpdate: () -> Unit = {},
+  isCheckingUpdate: Boolean = false,
+  onCheckForUpdate: () -> Unit = {},
 ) {
   val activeSkin = remember(progress.selectedSkinId) { SkinCatalog.findById(progress.selectedSkinId) }
 
@@ -618,7 +618,8 @@ fun MainMenuScreen(
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
           Surface(
-            onClick = onOpenAppUpdate,
+            onClick = onCheckForUpdate,
+            enabled = !isCheckingUpdate,
             modifier = Modifier.heightIn(min = 48.dp).testTag("home_update_button"),
             shape = RoundedCornerShape(50),
             color = Color(0xFF0E2A38),
@@ -629,14 +630,22 @@ fun MainMenuScreen(
               verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-              Icon(
-                imageVector = Icons.Filled.SystemUpdateAlt,
-                contentDescription = "App Update",
-                tint = Color(0xFF2EE59D),
-                modifier = Modifier.size(16.dp),
-              )
+              if (isCheckingUpdate) {
+                CircularProgressIndicator(
+                  modifier = Modifier.size(14.dp),
+                  strokeWidth = 2.dp,
+                  color = Color(0xFF2EE59D),
+                )
+              } else {
+                Icon(
+                  imageVector = Icons.Filled.SystemUpdateAlt,
+                  contentDescription = "Update Check",
+                  tint = Color(0xFF2EE59D),
+                  modifier = Modifier.size(16.dp),
+                )
+              }
               Text(
-                text = "UPDATE v${BuildConfig.VERSION_NAME}",
+                text = if (isCheckingUpdate) "CHECKING..." else "UPDATE CHECK",
                 color = Color(0xFF2EE59D),
                 fontWeight = FontWeight.Black,
                 fontSize = 11.sp,

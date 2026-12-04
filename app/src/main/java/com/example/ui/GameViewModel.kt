@@ -28,7 +28,6 @@ sealed interface AppScreen {
   data object AudioSettings : AppScreen
   data object GraphicsSettings : AppScreen
   data object ControlCustomization : AppScreen
-  data object AppUpdate : AppScreen
   data object Gameplay : AppScreen
 }
 
@@ -706,85 +705,55 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   fun toGraphicsQuality(s: GameSettingsEntity): GraphicsQuality =
     GraphicsQuality.entries.firstOrNull { it.name == s.graphicsQuality } ?: GraphicsQuality.HIGH
 
-  fun effectiveDownloadUrl(s: GameSettingsEntity = _liveSettings.value): String =
-    AppUpdateHelper.resolveEffectiveDownloadUrl(s.updateDownloadUrl, BuildConfig.APP_UPDATE_URL)
-
-  fun effectiveManifestUrl(s: GameSettingsEntity = _liveSettings.value): String =
-    AppUpdateHelper.resolveEffectiveDownloadUrl(s.updateManifestUrl, BuildConfig.APP_UPDATE_MANIFEST_URL)
-
-  fun saveUpdateUrls(downloadUrl: String, manifestUrl: String) {
+  fun checkForUpdateAndDownload() {
+    if (_updateCheckState.value is AppUpdateCheckState.Checking) return
     playButtonSfx()
-    val cleanDl = AppUpdateHelper.normalizeUrl(downloadUrl)
-    val cleanManifest = AppUpdateHelper.normalizeUrl(manifestUrl)
-    if (cleanDl.isNotEmpty() && !AppUpdateHelper.isValidHttpsUrl(cleanDl)) {
-      _toastMessage.value = "Download URL must start with https://"
-      return
-    }
-    if (cleanManifest.isNotEmpty() && !AppUpdateHelper.isValidHttpsUrl(cleanManifest)) {
-      _toastMessage.value = "Release/Manifest URL must start with https://"
-      return
-    }
-    _liveSettings.value = _liveSettings.value.copy(updateDownloadUrl = cleanDl, updateManifestUrl = cleanManifest)
-    viewModelScope.launch {
-      repo.updateSettings {
-        it.copy(updateDownloadUrl = cleanDl, updateManifestUrl = cleanManifest)
+    val manifestUrl = AppUpdateHelper.normalizeUrl(BuildConfig.APP_UPDATE_MANIFEST_URL)
+    val directUrl = AppUpdateHelper.normalizeUrl(BuildConfig.APP_UPDATE_URL)
+
+    when {
+      AppUpdateHelper.isValidHttpsUrl(manifestUrl) -> {
+        _updateCheckState.value = AppUpdateCheckState.Checking
+        viewModelScope.launch {
+          val result =
+            AppUpdateHelper.fetchUpdateStatus(
+              manifestUrl = manifestUrl,
+              currentVersionCode = BuildConfig.VERSION_CODE,
+              currentVersionName = BuildConfig.VERSION_NAME,
+              fallbackDownloadUrl = directUrl,
+            )
+          _updateCheckState.value = result
+          when (result) {
+            is AppUpdateCheckState.UpdateAvailable -> {
+              val started = AppUpdateHelper.openExternalDownloadUrl(getApplication(), result.downloadUrl)
+              _toastMessage.value =
+                if (started) "Update v${result.remoteVersionName} found! Downloading APK in Chrome..."
+                else "No browser app found to start APK download."
+            }
+            is AppUpdateCheckState.UpToDate -> {
+              _toastMessage.value = "You already have the latest version (v${result.currentVersionName})."
+            }
+            is AppUpdateCheckState.Error -> {
+              _toastMessage.value = result.message
+            }
+            else -> Unit
+          }
+        }
       }
-      _toastMessage.value = "Update link saved."
-    }
-  }
-
-  fun checkForAppUpdate(manifestUrlOverride: String? = null) {
-    playButtonSfx()
-    val targetManifest =
-      manifestUrlOverride?.trim()?.takeIf { it.isNotEmpty() } ?: effectiveManifestUrl()
-    val fallbackDl = effectiveDownloadUrl()
-    if (!AppUpdateHelper.isValidHttpsUrl(targetManifest)) {
-      _updateCheckState.value = AppUpdateCheckState.Error("Add a valid HTTPS release or JSON manifest URL to check remote versions.")
-      return
-    }
-    _updateCheckState.value = AppUpdateCheckState.Checking
-    viewModelScope.launch {
-      val result =
-        AppUpdateHelper.fetchUpdateStatus(
-          manifestUrl = targetManifest,
-          currentVersionCode = BuildConfig.VERSION_CODE,
-          currentVersionName = BuildConfig.VERSION_NAME,
-          fallbackDownloadUrl = fallbackDl,
-        )
-      _updateCheckState.value = result
-    }
-  }
-
-  fun triggerOneClickDownload(urlOverride: String? = null) {
-    playButtonSfx()
-    val candidate = AppUpdateHelper.normalizeUrl(urlOverride ?: "")
-    val target =
-      if (candidate.isNotEmpty()) candidate
-      else when (val st = _updateCheckState.value) {
-        is AppUpdateCheckState.UpdateAvailable -> st.downloadUrl
-        else -> effectiveDownloadUrl()
+      AppUpdateHelper.isValidHttpsUrl(directUrl) -> {
+        val started = AppUpdateHelper.openExternalDownloadUrl(getApplication(), directUrl)
+        _toastMessage.value =
+          if (started) "Starting APK download in Chrome..."
+          else "No browser app found to start APK download."
       }
-    if (!AppUpdateHelper.isValidHttpsUrl(target)) {
-      _toastMessage.value = "Enter a valid https:// APK or release link first."
-      navigateTo(AppScreen.AppUpdate)
-      return
-    }
-    if (candidate.isNotEmpty() && candidate != _liveSettings.value.updateDownloadUrl) {
-      _liveSettings.value = _liveSettings.value.copy(updateDownloadUrl = candidate)
-      viewModelScope.launch {
-        repo.updateSettings { it.copy(updateDownloadUrl = candidate) }
+      else -> {
+        _updateCheckState.value =
+          AppUpdateCheckState.UpToDate(
+            currentVersionName = BuildConfig.VERSION_NAME,
+            currentVersionCode = BuildConfig.VERSION_CODE,
+          )
+        _toastMessage.value = "Already on the latest version (v${BuildConfig.VERSION_NAME})."
       }
-    }
-    val opened = AppUpdateHelper.openExternalDownloadUrl(getApplication(), target)
-    if (!opened) {
-      _toastMessage.value = "No browser app found to open download link."
-    }
-  }
-
-  fun openPlayStoreUpdate() {
-    playButtonSfx()
-    if (!AppUpdateHelper.openPlayStoreListing(getApplication())) {
-      _toastMessage.value = "Could not open Play Store or browser."
     }
   }
 

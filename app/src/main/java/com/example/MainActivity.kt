@@ -31,6 +31,7 @@ import com.example.audio.SfxType
 import com.example.ui.*
 import com.example.ui.theme.ObsidianDeep
 import com.example.ui.theme.MyApplicationTheme
+import com.example.update.AppUpdateCheckState
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
@@ -89,6 +90,7 @@ fun LevelDevilAppRoot(
   val settings by vm.settings.collectAsStateWithLifecycle()
   val session by vm.session.collectAsStateWithLifecycle()
   val toastMsg by vm.toastMessage.collectAsStateWithLifecycle()
+  val updateState by vm.updateCheckState.collectAsStateWithLifecycle()
 
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
@@ -156,10 +158,8 @@ fun LevelDevilAppRoot(
             vm.playButtonSfx()
             vm.navigateTo(AppScreen.ControlCustomization)
           },
-          onOpenAppUpdate = {
-            vm.playButtonSfx()
-            vm.navigateTo(AppScreen.AppUpdate)
-          },
+          isCheckingUpdate = updateState is AppUpdateCheckState.Checking,
+          onCheckForUpdate = { vm.checkForUpdateAndDownload() },
         )
 
       AppScreen.ModeSelect ->
@@ -238,21 +238,6 @@ fun LevelDevilAppRoot(
           onSaveProfile = { name, cfg -> vm.saveControlProfile(name, cfg) },
           onLoadProfile = { name -> vm.loadControlProfile(name) },
         )
-
-      AppScreen.AppUpdate -> {
-        val updateState by vm.updateCheckState.collectAsStateWithLifecycle()
-        AppUpdateScreen(
-          progress = progress,
-          initialDownloadUrl = vm.effectiveDownloadUrl(settings),
-          initialManifestUrl = vm.effectiveManifestUrl(settings),
-          checkState = updateState,
-          onBack = { vm.handleBackPressed() },
-          onSaveUrls = { dl, manifest -> vm.saveUpdateUrls(dl, manifest) },
-          onCheckUpdate = { manifest -> vm.checkForAppUpdate(manifest) },
-          onOneClickDownload = { url -> vm.triggerOneClickDownload(url) },
-          onOpenPlayStore = { vm.openPlayStoreUpdate() },
-        )
-      }
 
       AppScreen.Gameplay ->
         GameplayScreen(
