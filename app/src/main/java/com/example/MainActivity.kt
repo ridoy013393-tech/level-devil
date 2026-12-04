@@ -250,6 +250,10 @@ fun LevelDevilAppRoot(
           onExitToMenu = { vm.exitGameplayToMenu() },
           onUpdateAudio = { m, mu, sf -> vm.updateAudioSettings(m, mu, sf) },
           onToggleBgm = { vm.updateBgmEnabled(it) },
+          onPanelMusicVolume = { vm.setSoundPanelMusicVolume(it) },
+          onPanelSfxVolume = { vm.setSoundPanelSfxVolume(it) },
+          onToggleMuteAll = { vm.toggleMuteAll(it) },
+          onAdjustSoundStep = { vm.adjustSoundByStep(it) },
           onUpdateControls = { cfg -> vm.updateControlSettings(cfg) },
           onEngineDeath = { deaths, over -> vm.onEngineDeath(deaths, over) },
           onEngineWin = { id, deaths, time, ghost, secId, gems, boss ->

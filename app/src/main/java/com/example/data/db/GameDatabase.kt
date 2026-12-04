@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     AchievementEntity::class,
     GameSettingsEntity::class,
   ],
-  version = 3,
+  version = 4,
   exportSchema = false,
 )
 abstract class GameDatabase : RoomDatabase() {
@@ -61,6 +61,15 @@ abstract class GameDatabase : RoomDatabase() {
         }
       }
 
+    private val MIGRATION_3_4 =
+      object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL("ALTER TABLE game_settings ADD COLUMN mutedAll INTEGER NOT NULL DEFAULT 0")
+          db.execSQL("ALTER TABLE game_settings ADD COLUMN preMuteMusicVolume REAL NOT NULL DEFAULT 0.7")
+          db.execSQL("ALTER TABLE game_settings ADD COLUMN preMuteSfxVolume REAL NOT NULL DEFAULT 0.9")
+        }
+      }
+
     fun getInstance(context: Context): GameDatabase =
       INSTANCE
         ?: synchronized(this) {
@@ -70,7 +79,7 @@ abstract class GameDatabase : RoomDatabase() {
                 GameDatabase::class.java,
                 "level_devil_pro.db",
               )
-              .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+              .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
               .fallbackToDestructiveMigration(true)
               .build()
               .also { INSTANCE = it }

@@ -51,6 +51,61 @@ data class ActiveSessionState(
   val dailyDateKey: String = "",
 )
 
+object SoundControlReducer {
+  fun applyMusicVolume(s: GameSettingsEntity, vol: Float): GameSettingsEntity {
+    val clamped = vol.coerceIn(0f, 1f)
+    return s.copy(
+      musicVolume = clamped,
+      preMuteMusicVolume = clamped,
+      mutedAll = false,
+      bgmEnabled = if (clamped > 0.01f) true else s.bgmEnabled,
+    )
+  }
+
+  fun applySfxVolume(s: GameSettingsEntity, vol: Float): GameSettingsEntity {
+    val clamped = vol.coerceIn(0f, 1f)
+    return s.copy(
+      sfxVolume = clamped,
+      preMuteSfxVolume = clamped,
+      mutedAll = false,
+    )
+  }
+
+  fun applyMuteAll(s: GameSettingsEntity, mute: Boolean): GameSettingsEntity =
+    if (mute) {
+      if (s.mutedAll) s
+      else
+        s.copy(
+          mutedAll = true,
+          preMuteMusicVolume = s.musicVolume,
+          preMuteSfxVolume = s.sfxVolume,
+          musicVolume = 0f,
+          sfxVolume = 0f,
+        )
+    } else {
+      s.copy(
+        mutedAll = false,
+        musicVolume = s.preMuteMusicVolume.coerceIn(0f, 1f),
+        sfxVolume = s.preMuteSfxVolume.coerceIn(0f, 1f),
+      )
+    }
+
+  fun applyStepDelta(s: GameSettingsEntity, delta: Float): GameSettingsEntity {
+    val baseMusic = if (s.mutedAll) s.preMuteMusicVolume else s.musicVolume
+    val baseSfx = if (s.mutedAll) s.preMuteSfxVolume else s.sfxVolume
+    val nextMusic = (Math.round((baseMusic + delta) * 100f) / 100f).coerceIn(0f, 1f)
+    val nextSfx = (Math.round((baseSfx + delta) * 100f) / 100f).coerceIn(0f, 1f)
+    return s.copy(
+      mutedAll = false,
+      musicVolume = nextMusic,
+      sfxVolume = nextSfx,
+      preMuteMusicVolume = nextMusic,
+      preMuteSfxVolume = nextSfx,
+      bgmEnabled = if (delta > 0f && nextMusic > 0.01f) true else s.bgmEnabled,
+    )
+  }
+}
+
 class GameViewModel(application: Application) : AndroidViewModel(application) {
   private val db = GameDatabase.getInstance(application)
   private val repo = GameRepository(application, db.gameDao())
@@ -87,7 +142,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
     viewModelScope.launch {
       settings.collect { s ->
-        audioEngine.setVolumes(s.masterVolume, s.musicVolume, s.sfxVolume)
+        audioEngine.setVolumes(s.masterVolume, s.musicVolume, s.sfxVolume, s.mutedAll)
         if (!s.bgmEnabled) {
           audioEngine.stopMusic()
         }
@@ -394,14 +449,66 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
   }
 
   fun updateAudioSettings(master: Float, music: Float, sfx: Float) {
+    val cur = settings.value
+    val m = master.coerceIn(0f, 1f)
+    val mu = music.coerceIn(0f, 1f)
+    val sf = sfx.coerceIn(0f, 1f)
+    audioEngine.setVolumes(m, mu, sf, cur.mutedAll)
     viewModelScope.launch {
       repo.updateSettings {
         it.copy(
-          masterVolume = master.coerceIn(0f, 1f),
-          musicVolume = music.coerceIn(0f, 1f),
-          sfxVolume = sfx.coerceIn(0f, 1f),
+          masterVolume = m,
+          musicVolume = mu,
+          sfxVolume = sf,
+          preMuteMusicVolume = if (it.mutedAll) it.preMuteMusicVolume else mu,
+          preMuteSfxVolume = if (it.mutedAll) it.preMuteSfxVolume else sf,
         )
       }
+    }
+  }
+
+  fun setSoundPanelMusicVolume(volume: Float) {
+    val next = SoundControlReducer.applyMusicVolume(settings.value, volume)
+    applySoundSettingsImmediately(next)
+    viewModelScope.launch {
+      repo.updateSettings { SoundControlReducer.applyMusicVolume(it, volume) }
+    }
+  }
+
+  fun setSoundPanelSfxVolume(volume: Float) {
+    val next = SoundControlReducer.applySfxVolume(settings.value, volume)
+    applySoundSettingsImmediately(next)
+    viewModelScope.launch {
+      repo.updateSettings { SoundControlReducer.applySfxVolume(it, volume) }
+    }
+  }
+
+  fun toggleMuteAll(mute: Boolean) {
+    val next = SoundControlReducer.applyMuteAll(settings.value, mute)
+    applySoundSettingsImmediately(next)
+    if (!mute) {
+      audioEngine.playSfx(SfxType.BUTTON)
+    }
+    viewModelScope.launch {
+      repo.updateSettings { SoundControlReducer.applyMuteAll(it, mute) }
+    }
+  }
+
+  fun adjustSoundByStep(delta: Float) {
+    val next = SoundControlReducer.applyStepDelta(settings.value, delta)
+    applySoundSettingsImmediately(next)
+    audioEngine.playSfx(SfxType.BUTTON)
+    viewModelScope.launch {
+      repo.updateSettings { SoundControlReducer.applyStepDelta(it, delta) }
+    }
+  }
+
+  private fun applySoundSettingsImmediately(s: GameSettingsEntity) {
+    audioEngine.setVolumes(s.masterVolume, s.musicVolume, s.sfxVolume, s.mutedAll)
+    if (s.mutedAll || !s.bgmEnabled) {
+      if (!s.bgmEnabled) audioEngine.stopMusic()
+    } else if (_screen.value == AppScreen.Gameplay) {
+      audioEngine.playWorldMusic(_session.value.level.world, _session.value.level.boss != null)
     }
   }
 

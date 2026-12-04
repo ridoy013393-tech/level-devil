@@ -59,6 +59,7 @@ class GameAudioEngine(context: Context) : GameAudioSink {
   @Volatile private var masterVol: Float = 0.9f
   @Volatile private var musicVol: Float = 0.7f
   @Volatile private var sfxVol: Float = 0.9f
+  @Volatile private var mutedAll: Boolean = false
   @Volatile private var isPausedByLifecycle = false
 
   init {
@@ -90,11 +91,12 @@ class GameAudioEngine(context: Context) : GameAudioSink {
     soundIds[type] = soundPool.load(appContext, resId, 1)
   }
 
-  fun setVolumes(master: Float, music: Float, sfx: Float) {
+  fun setVolumes(master: Float, music: Float, sfx: Float, isMuted: Boolean = mutedAll) {
     masterVol = master.coerceIn(0f, 1f)
     musicVol = music.coerceIn(0f, 1f)
     sfxVol = sfx.coerceIn(0f, 1f)
-    val effectiveMusic = masterVol * musicVol
+    mutedAll = isMuted
+    val effectiveMusic = if (mutedAll) 0f else masterVol * musicVol
     try {
       mediaPlayer?.setVolume(effectiveMusic, effectiveMusic)
     } catch (_: IllegalStateException) {}
@@ -105,6 +107,7 @@ class GameAudioEngine(context: Context) : GameAudioSink {
   }
 
   override fun playSfx(type: SfxType, rate: Float, volumeScale: Float) {
+    if (mutedAll) return
     val vol = (masterVol * sfxVol * volumeScale).coerceIn(0f, 1f)
     if (vol <= 0.01f) return
     val id = soundIds[type] ?: return
@@ -129,7 +132,7 @@ class GameAudioEngine(context: Context) : GameAudioSink {
     val resId = trackToRes(track)
     val mp = MediaPlayer.create(appContext, resId) ?: return
     mp.isLooping = true
-    val effectiveMusic = masterVol * musicVol
+    val effectiveMusic = if (mutedAll) 0f else masterVol * musicVol
     mp.setVolume(effectiveMusic, effectiveMusic)
     if (!isPausedByLifecycle) {
       mp.start()

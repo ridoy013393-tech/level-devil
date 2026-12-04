@@ -45,6 +45,7 @@ class WorldRenderer {
     ghostFrames: List<GhostFrame>,
     showGhost: Boolean,
     touchController: TouchController,
+    showTouchHudButtons: Boolean = true,
   ) {
     val worldH = 540f
     val scale = viewH / worldH
@@ -53,14 +54,18 @@ class WorldRenderer {
 
     // Full-bleed sky gradient across entire display (NO black borders!)
     paint.shader =
-      LinearGradient(0f, 0f, 0f, viewH, theme.bgTop, theme.bgBottom, Shader.TileMode.CLAMP)
+      if (theme.id == 1) {
+        LinearGradient(0f, 0f, 0f, viewH, 0xFF0A4DA8.toInt(), 0xFF63C5FF.toInt(), Shader.TileMode.CLAMP)
+      } else {
+        LinearGradient(0f, 0f, 0f, viewH, theme.bgTop, theme.bgBottom, Shader.TileMode.CLAMP)
+      }
     canvas.drawRect(0f, 0f, viewW, viewH, paint)
     paint.shader = null
 
     canvas.save()
     canvas.scale(scale, scale)
 
-    // World-specific ambient backdrop
+    // World-specific ambient backdrop (clouds, castle, floating island & stars/embers)
     drawWorldBackdrop(canvas, visibleWorldW, worldH, state, quality)
 
     val shakeX = if (state.shake > 0f) ((Math.random().toFloat() - 0.5f) * state.shake) else 0f
@@ -80,90 +85,144 @@ class WorldRenderer {
       canvas.drawRect(gz.x, gz.y, gz.x + gz.w, gz.y + gz.h, strokePaint)
     }
 
-    // Solids (with ice sheen or world bevel)
+    // Wooden GO signpost near spawn (matching reference visual)
+    drawSpawnSignpost(canvas, lvl.spawn.x - 16f, lvl.spawn.y + 30f, theme)
+
+    // Solids (textured stone blocks + lush turf/accent cap)
     for (s in lvl.solids) {
       if (s.w <= 0f || s.h <= 0f) continue
-      if (quality.enableShadows && s.y < 520f && s.x >= -10f && s.x <= lvl.width) {
-        paint.color = 0x38000000
-        canvas.drawRect(s.x + 5f, s.y + 6f, s.x + s.w + 5f, s.y + s.h + 6f, paint)
-      }
-      paint.color = if (s.isIce) 0xFF1A4B6E.toInt() else theme.platformFill
-      canvas.drawRect(s.x, s.y, s.x + s.w, s.y + s.h, paint)
-      paint.color = if (s.isIce) 0xFF90E0EF.toInt() else theme.accentColor
-      canvas.drawRect(s.x, s.y, s.x + s.w, s.y + 4f, paint)
+      drawTerrainBlock(
+        canvas = canvas,
+        x = s.x,
+        y = s.y,
+        w = s.w,
+        h = s.h,
+        theme = theme,
+        isIce = s.isIce,
+        drawShadow = quality.enableShadows && s.y < 520f && s.x >= -10f && s.x <= lvl.width,
+        triggeredAlert = false,
+      )
     }
 
-    // Secret passable walls (subtle shimmer)
+    // Secret passable walls (100% indistinguishable from normal solid walls!)
     for (sw in lvl.secretWalls) {
-      paint.color = theme.platformFill
-      paint.alpha = 215
-      canvas.drawRect(sw.x, sw.y, sw.x + sw.w, sw.y + sw.h, paint)
-      paint.alpha = 255
+      drawTerrainBlock(
+        canvas = canvas,
+        x = sw.x,
+        y = sw.y,
+        w = sw.w,
+        h = sw.h,
+        theme = theme,
+        isIce = sw.isIce,
+        drawShadow = quality.enableShadows && sw.y < 520f,
+        triggeredAlert = false,
+      )
     }
 
-    // Sliding blocks (100% indistinguishable from normal solids before moving!)
+    // Sliding blocks (100% indistinguishable from normal solids!)
     for (sb in state.slidingBlocks) {
-      if (quality.enableShadows && sb.y < 520f) {
-        paint.color = 0x38000000
-        canvas.drawRect(sb.x + 5f, sb.y + 6f, sb.x + sb.def.w + 5f, sb.y + sb.def.h + 6f, paint)
-      }
-      paint.color = theme.platformFill
-      canvas.drawRect(sb.x, sb.y, sb.x + sb.def.w, sb.y + sb.def.h, paint)
-      paint.color = theme.accentColor
-      canvas.drawRect(sb.x, sb.y, sb.x + sb.def.w, sb.y + 4f, paint)
+      drawTerrainBlock(
+        canvas = canvas,
+        x = sb.x,
+        y = sb.y,
+        w = sb.def.w,
+        h = sb.def.h,
+        theme = theme,
+        isIce = false,
+        drawShadow = quality.enableShadows && sb.y < 520f,
+        triggeredAlert = false,
+      )
     }
 
     // Falling floors (100% identical to normal solids until triggered!)
     for (f in state.fallings) {
       val jit = if (f.triggered && !f.falling) ((Math.random().toFloat() - 0.5f) * 4f) else 0f
-      if (quality.enableShadows && f.y < 520f && !f.falling) {
-        paint.color = 0x38000000
-        canvas.drawRect(f.def.x + jit + 5f, f.y + 6f, f.def.x + jit + f.def.w + 5f, f.y + f.def.h + 6f, paint)
-      }
-      paint.color = theme.platformFill
-      canvas.drawRect(f.def.x + jit, f.y, f.def.x + f.def.w + jit, f.y + f.def.h, paint)
-      paint.color = if (f.triggered) 0xFFFF2A54.toInt() else theme.accentColor
-      canvas.drawRect(f.def.x + jit, f.y, f.def.x + f.def.w + jit, f.y + 4f, paint)
+      drawTerrainBlock(
+        canvas = canvas,
+        x = f.def.x + jit,
+        y = f.y,
+        w = f.def.w,
+        h = f.def.h,
+        theme = theme,
+        isIce = false,
+        drawShadow = quality.enableShadows && f.y < 520f && !f.falling,
+        triggeredAlert = f.triggered,
+      )
     }
 
-    // Crumbling platforms
+    // Crumbling platforms (100% identical to normal solids until stepped on!)
     for (c in state.crumbles) {
-      if (c.gone) {
-        strokePaint.color = 0x33FFFFFF
-        strokePaint.strokeWidth = 1.5f
-        canvas.drawRect(c.def.x, c.def.y, c.def.x + c.def.w, c.def.y + c.def.h, strokePaint)
-      } else {
+      if (!c.gone) {
         val cx = c.def.x + c.shakeX
-        paint.color = if (c.triggered) 0xFF5A2538.toInt() else 0xFF332954.toInt()
-        rect.set(cx, c.def.y, cx + c.def.w, c.def.y + c.def.h)
-        canvas.drawRoundRect(rect, 5f, 5f, paint)
-        strokePaint.color = if (c.triggered) 0xFFFF6B86.toInt() else 0xFF8E84BF.toInt()
-        strokePaint.strokeWidth = 1.8f
-        canvas.drawRoundRect(rect, 5f, 5f, strokePaint)
+        drawTerrainBlock(
+          canvas = canvas,
+          x = cx,
+          y = c.def.y,
+          w = c.def.w,
+          h = c.def.h,
+          theme = theme,
+          isIce = false,
+          drawShadow = quality.enableShadows && c.def.y < 520f,
+          triggeredAlert = c.triggered,
+        )
+        if (c.triggered) {
+          strokePaint.color = 0xCCFF6B86.toInt()
+          strokePaint.strokeWidth = 1.6f
+          canvas.drawLine(cx + c.def.w * 0.3f, c.def.y + 3f, cx + c.def.w * 0.45f, c.def.y + c.def.h - 2f, strokePaint)
+          canvas.drawLine(cx + c.def.w * 0.7f, c.def.y + 2f, cx + c.def.w * 0.58f, c.def.y + c.def.h - 3f, strokePaint)
+        }
       }
     }
 
-    // Moving platforms
+    // Moving platforms (idle ON_STEP / ON_APPROACH platforms look identical to normal terrain until triggered!)
     for (mp in state.movingPlatforms) {
-      paint.color = 0xFF163547.toInt()
-      rect.set(mp.x, mp.y, mp.x + mp.def.w, mp.y + mp.def.h)
-      canvas.drawRoundRect(rect, 6f, 6f, paint)
-      paint.color = 0xFF00E5FF.toInt()
-      canvas.drawRect(mp.x + 4f, mp.y, mp.x + mp.def.w - 4f, mp.y + 4f, paint)
+      if (!mp.awake && mp.def.triggerMode != MoveTriggerMode.ALWAYS) {
+        drawTerrainBlock(
+          canvas = canvas,
+          x = mp.x,
+          y = mp.y,
+          w = mp.def.w,
+          h = mp.def.h,
+          theme = theme,
+          isIce = false,
+          drawShadow = quality.enableShadows && mp.y < 520f,
+          triggeredAlert = false,
+        )
+      } else {
+        paint.color = 0xFF163547.toInt()
+        rect.set(mp.x, mp.y, mp.x + mp.def.w, mp.y + mp.def.h)
+        canvas.drawRoundRect(rect, 6f, 6f, paint)
+        paint.color = 0xFF00E5FF.toInt()
+        canvas.drawRect(mp.x + 4f, mp.y, mp.x + mp.def.w - 4f, mp.y + 4f, paint)
+      }
     }
 
-    // Crushers
+    // Crushers (look like normal ceiling terrain when idle at cr.state == 0; snap out angry eyes + spikes when active!)
     for (cr in state.crushers) {
-      paint.color = 0xFF3B1228.toInt()
-      rect.set(cr.def.x, cr.y, cr.def.x + cr.def.w, cr.y + cr.def.h)
-      canvas.drawRoundRect(rect, 6f, 6f, paint)
-      strokePaint.color = 0xFFFF4D6D.toInt()
-      strokePaint.strokeWidth = 2.2f
-      canvas.drawRoundRect(rect, 6f, 6f, strokePaint)
-      paint.color = 0xFFFFB703.toInt()
-      canvas.drawRect(cr.def.x + cr.def.w * 0.22f, cr.y + cr.def.h * 0.35f, cr.def.x + cr.def.w * 0.35f, cr.y + cr.def.h * 0.5f, paint)
-      canvas.drawRect(cr.def.x + cr.def.w * 0.65f, cr.y + cr.def.h * 0.35f, cr.def.x + cr.def.w * 0.78f, cr.y + cr.def.h * 0.5f, paint)
-      drawSpikes(canvas, cr.def.x + 2f, cr.y + cr.def.h - 2f, cr.def.w - 4f, 12f, SpikeDir.DOWN, 1f)
+      if (cr.state == 0) {
+        drawTerrainBlock(
+          canvas = canvas,
+          x = cr.def.x,
+          y = cr.y,
+          w = cr.def.w,
+          h = cr.def.h,
+          theme = theme,
+          isIce = false,
+          drawShadow = quality.enableShadows,
+          triggeredAlert = false,
+        )
+      } else {
+        paint.color = 0xFF3B1228.toInt()
+        rect.set(cr.def.x, cr.y, cr.def.x + cr.def.w, cr.y + cr.def.h)
+        canvas.drawRoundRect(rect, 6f, 6f, paint)
+        strokePaint.color = 0xFFFF4D6D.toInt()
+        strokePaint.strokeWidth = 2.2f
+        canvas.drawRoundRect(rect, 6f, 6f, strokePaint)
+        paint.color = 0xFFFFB703.toInt()
+        canvas.drawRect(cr.def.x + cr.def.w * 0.22f, cr.y + cr.def.h * 0.35f, cr.def.x + cr.def.w * 0.35f, cr.y + cr.def.h * 0.5f, paint)
+        canvas.drawRect(cr.def.x + cr.def.w * 0.65f, cr.y + cr.def.h * 0.35f, cr.def.x + cr.def.w * 0.78f, cr.y + cr.def.h * 0.5f, paint)
+        drawSpikes(canvas, cr.def.x + 2f, cr.y + cr.def.h - 2f, cr.def.w - 4f, 12f, SpikeDir.DOWN, 1f)
+      }
     }
 
     // Teleporters
@@ -227,18 +286,25 @@ class WorldRenderer {
       canvas.restore()
     }
 
-    // Secret Gems
+    // Coins / Secret Gems (gleaming gold coins matching reference visual; mimic baits look 100% identical!)
     for (sg in state.secretGems) {
       if (sg.collected) continue
-      val bob = sin(state.animTime * 5f + sg.def.x) * 4f
-      paint.color = if (sg.def.unlocksSecretLevelId != null) 0xFFFFD166.toInt() else 0xFF00F5D4.toInt()
-      path.reset()
-      path.moveTo(sg.def.x, sg.def.y - 11f + bob)
-      path.lineTo(sg.def.x + 9f, sg.def.y + bob)
-      path.lineTo(sg.def.x, sg.def.y + 11f + bob)
-      path.lineTo(sg.def.x - 9f, sg.def.y + bob)
-      path.close()
-      canvas.drawPath(path, paint)
+      val bob = sin(state.animTime * 4.5f + sg.def.x) * 3.5f
+      val coinSpin = (0.72f + abs(cos(state.animTime * 3.6f + sg.def.x * 0.05f)) * 0.28f)
+      val cy = sg.def.y + bob
+      canvas.save()
+      canvas.translate(sg.def.x, cy)
+      canvas.scale(coinSpin, 1f)
+      paint.color = 0xFFD97706.toInt()
+      canvas.drawCircle(0f, 0f, 11.5f, paint)
+      paint.color = 0xFFFFD166.toInt()
+      canvas.drawCircle(0f, 0f, 9.2f, paint)
+      strokePaint.color = 0xFFFFF3B0.toInt()
+      strokePaint.strokeWidth = 1.6f
+      canvas.drawCircle(0f, 0f, 8.2f, strokePaint)
+      paint.color = 0xFFF59E0B.toInt()
+      canvas.drawCircle(0f, 0f, 4.5f, paint)
+      canvas.restore()
     }
 
     // Saws
@@ -368,28 +434,160 @@ class WorldRenderer {
       canvas.drawRect(0f, 0f, visibleWorldW, worldH, paint)
     }
 
-    // Top Gameplay HUD
+    // Status alerts / Boss bar (Top HUD pills rendered by Jetpack Compose overlay!)
     drawHudOverlay(canvas, visibleWorldW, state)
 
     canvas.restore() // end world scale
 
     // Native Multi-Touch Controls in raw screen pixels
-    touchController.draw(canvas, state.curseTimer > 0f, p.dashCooldown <= 0f)
+    touchController.draw(canvas, state.curseTimer > 0f, p.dashCooldown <= 0f, showHudButtons = showTouchHudButtons)
+  }
+
+  private fun drawTerrainBlock(
+    canvas: Canvas,
+    x: Float,
+    y: Float,
+    w: Float,
+    h: Float,
+    theme: WorldTheme,
+    isIce: Boolean,
+    drawShadow: Boolean,
+    triggeredAlert: Boolean,
+  ) {
+    if (w <= 0f || h <= 0f) return
+    if (drawShadow) {
+      paint.color = 0x38000000
+      canvas.drawRect(x + 5f, y + 6f, x + w + 5f, y + h + 6f, paint)
+    }
+    val stoneColor =
+      when {
+        isIce -> 0xFF1A4B6E.toInt()
+        theme.id == 1 -> 0xFF5D3A28.toInt()
+        else -> theme.platformFill
+      }
+    val stoneBrick =
+      when {
+        isIce -> 0xFF27688F.toInt()
+        theme.id == 1 -> 0xFF734832.toInt()
+        else -> Color.argb(
+          255,
+          ((Color.red(theme.platformFill) + 22).coerceAtMost(255)),
+          ((Color.green(theme.platformFill) + 18).coerceAtMost(255)),
+          ((Color.blue(theme.platformFill) + 18).coerceAtMost(255)),
+        )
+      }
+    val capColor =
+      when {
+        triggeredAlert -> 0xFFFF2A54.toInt()
+        isIce -> 0xFF90E0EF.toInt()
+        theme.id == 1 -> 0xFF3FD337.toInt()
+        else -> theme.accentColor
+      }
+
+    // Base stone fill
+    paint.color = stoneColor
+    canvas.drawRect(x, y, x + w, y + h, paint)
+
+    // Subtle rock/brick texture tiles (deterministic grid so identical across solids & traps!)
+    if (w >= 20f && h >= 18f) {
+      paint.color = stoneBrick
+      val tileStep = 26f
+      var tx = x + 4f
+      var row = 0
+      var ty = y + 9f
+      while (ty < y + h - 8f) {
+        val offset = if (row % 2 == 0) 0f else 11f
+        tx = x + 4f + offset
+        while (tx < x + w - 12f) {
+          val bw = min(16f, (x + w - 3f) - tx)
+          val bh = min(9f, (y + h - 3f) - ty)
+          if (bw > 4f && bh > 3f) {
+            rect.set(tx, ty, tx + bw, ty + bh)
+            canvas.drawRoundRect(rect, 2f, 2f, paint)
+          }
+          tx += tileStep
+        }
+        ty += 14f
+        row++
+      }
+    }
+
+    // Lush top grass/accent turf strip
+    paint.color = capColor
+    canvas.drawRect(x, y, x + w, y + min(5f, h), paint)
+    if (theme.id == 1 && !isIce && !triggeredAlert && w >= 24f) {
+      paint.color = 0xFF22A825.toInt()
+      var gx = x + 6f
+      while (gx < x + w - 8f) {
+        canvas.drawRect(gx, y + 5f, gx + 5f, y + min(8f, h), paint)
+        gx += 16f
+      }
+    }
+  }
+
+  private fun drawSpawnSignpost(canvas: Canvas, x: Float, groundY: Float, theme: WorldTheme) {
+    if (x < -10f) return
+    paint.color = 0xFF5C341E.toInt()
+    canvas.drawRect(x + 12f, groundY - 34f, x + 18f, groundY, paint)
+    paint.color = 0xFF9C5B2B.toInt()
+    path.reset()
+    path.moveTo(x - 2f, groundY - 46f)
+    path.lineTo(x + 30f, groundY - 46f)
+    path.lineTo(x + 40f, groundY - 35f)
+    path.lineTo(x + 30f, groundY - 24f)
+    path.lineTo(x - 2f, groundY - 24f)
+    path.close()
+    canvas.drawPath(path, paint)
+    strokePaint.color = 0xFF472512.toInt()
+    strokePaint.strokeWidth = 1.6f
+    canvas.drawPath(path, strokePaint)
+    textPaint.color = 0xFFFFFFFF.toInt()
+    textPaint.textSize = 10f
+    textPaint.textAlign = Paint.Align.CENTER
+    canvas.drawText("GO ➔", x + 17f, groundY - 31f, textPaint)
   }
 
   private fun drawWorldBackdrop(canvas: Canvas, w: Float, h: Float, state: EngineWorldState, quality: GraphicsQuality) {
-    val gridOff = -(state.cameraX * 0.25f) % 48f
-    strokePaint.color = 0x0BFFFFFF
-    strokePaint.strokeWidth = 1f
-    var gx = gridOff
-    while (gx < w) {
-      canvas.drawLine(gx, 0f, gx, h, strokePaint)
-      gx += 48f
-    }
-    var gy = 0f
-    while (gy < h) {
-      canvas.drawLine(0f, gy, w, gy, strokePaint)
-      gy += 48f
+    val parallax = -(state.cameraX * 0.16f)
+    if (state.theme.id == 1) {
+      // Soft scenic clouds & distant castle + floating island matching reference picture
+      paint.color = 0x44FFFFFF
+      canvas.drawCircle(w * 0.22f + parallax * 0.4f, 155f, 44f, paint)
+      canvas.drawCircle(w * 0.26f + parallax * 0.4f, 148f, 54f, paint)
+      canvas.drawCircle(w * 0.32f + parallax * 0.4f, 160f, 38f, paint)
+      canvas.drawCircle(w * 0.64f + parallax * 0.35f, 130f, 40f, paint)
+      canvas.drawCircle(w * 0.69f + parallax * 0.35f, 122f, 52f, paint)
+      canvas.drawCircle(w * 0.75f + parallax * 0.35f, 136f, 36f, paint)
+
+      // Distant castle silhouette
+      val cx = w * 0.56f + parallax * 0.55f
+      val cy = 320f
+      paint.color = 0x552B4978
+      canvas.drawRect(cx - 58f, cy - 68f, cx + 58f, cy + 40f, paint)
+      canvas.drawRect(cx - 46f, cy - 110f, cx - 22f, cy - 68f, paint)
+      canvas.drawRect(cx + 22f, cy - 110f, cx + 46f, cy - 68f, paint)
+      canvas.drawRect(cx - 16f, cy - 140f, cx + 16f, cy - 68f, paint)
+      paint.color = 0x771E3A8A
+      path.reset()
+      path.moveTo(cx - 20f, cy - 140f)
+      path.lineTo(cx, cy - 172f)
+      path.lineTo(cx + 20f, cy - 140f)
+      path.close()
+      canvas.drawPath(path, paint)
+    } else {
+      val gridOff = -(state.cameraX * 0.25f) % 48f
+      strokePaint.color = 0x0BFFFFFF
+      strokePaint.strokeWidth = 1f
+      var gx = gridOff
+      while (gx < w) {
+        canvas.drawLine(gx, 0f, gx, h, strokePaint)
+        gx += 48f
+      }
+      var gy = 0f
+      while (gy < h) {
+        canvas.drawLine(0f, gy, w, gy, strokePaint)
+        gy += 48f
+      }
     }
 
     val limit = (ambientDots.size * quality.particleScale).toInt().coerceAtLeast(8)
@@ -403,49 +601,23 @@ class WorldRenderer {
   }
 
   private fun drawHudOverlay(canvas: Canvas, worldW: Float, state: EngineWorldState) {
-    paint.color = 0xAA0A0716.toInt()
-    rect.set(worldW * 0.5f - 205f, 10f, worldW * 0.5f + 205f, 54f)
-    canvas.drawRoundRect(rect, 14f, 14f, paint)
-    strokePaint.color = 0x33FFFFFF
-    strokePaint.strokeWidth = 1.5f
-    canvas.drawRoundRect(rect, 14f, 14f, strokePaint)
-
-    textPaint.textAlign = Paint.Align.CENTER
-    textPaint.color = 0xFFFFB703.toInt()
-    textPaint.textSize = 14f
-    val modeLabel =
-      when (state.mode) {
-        GameMode.CLASSIC -> "LVL ${state.level.id}"
-        GameMode.BOSS_RUSH -> "BOSS RUSH (${state.level.world}/12)"
-        else -> state.mode.title
-      }
-    canvas.drawText("$modeLabel  •  ${state.level.name}", worldW * 0.5f, 28f, textPaint)
-
-    val isTimeAttack = state.mode == GameMode.TIME_ATTACK
-    val displayTime =
-      if (isTimeAttack) max(0f, state.level.parTimeSec - state.elapsed) else state.elapsed
-    val timeUrgent = isTimeAttack && displayTime < 6f
-    textPaint.color = if (timeUrgent && sin(state.animTime * 16f) > 0f) 0xFFFF2A54.toInt() else 0xFFD9D4F0.toInt()
-    textPaint.textSize = 12f
-    val timeStr = String.format("%.1fs", displayTime)
-    val timePrefix = if (isTimeAttack) "⏳" else "⏱"
-    canvas.drawText("💀 ${state.deaths}    $timePrefix $timeStr    💎 ${state.collectedGemsCount}", worldW * 0.5f, 45f, textPaint)
-
     if (state.curseTimer > 0f) {
       val pulseAlpha = (160 + (sin(state.animTime * 12f) * 65f).toInt()).coerceIn(90, 235)
       paint.color = Color.argb(pulseAlpha, 114, 9, 183)
-      rect.set(worldW * 0.5f - 132f, 60f, worldW * 0.5f + 132f, 84f)
+      rect.set(worldW * 0.5f - 132f, 64f, worldW * 0.5f + 132f, 88f)
       canvas.drawRoundRect(rect, 12f, 12f, paint)
       textPaint.color = 0xFFFFFFFF.toInt()
+      textPaint.textAlign = Paint.Align.CENTER
       textPaint.textSize = 12f
-      canvas.drawText(String.format("⇄ CURSED CONTROLS (%.1fs)", state.curseTimer), worldW * 0.5f, 76f, textPaint)
+      canvas.drawText(String.format("⇄ CURSED CONTROLS (%.1fs)", state.curseTimer), worldW * 0.5f, 80f, textPaint)
     } else if (state.toastTimer > 0f && state.toastText.isNotEmpty()) {
       paint.color = 0xDD1A0E2E.toInt()
-      rect.set(worldW * 0.5f - 135f, 62f, worldW * 0.5f + 135f, 90f)
+      rect.set(worldW * 0.5f - 135f, 64f, worldW * 0.5f + 135f, 92f)
       canvas.drawRoundRect(rect, 14f, 14f, paint)
       textPaint.color = 0xFFFFB3C1.toInt()
+      textPaint.textAlign = Paint.Align.CENTER
       textPaint.textSize = 13f
-      canvas.drawText(state.toastText, worldW * 0.5f, 81f, textPaint)
+      canvas.drawText(state.toastText, worldW * 0.5f, 83f, textPaint)
     }
 
     state.boss?.let { b ->
@@ -460,6 +632,7 @@ class WorldRenderer {
         rect.set(bx + 2f, 98f, bx + fillW - 2f, 112f)
         canvas.drawRoundRect(rect, 6f, 6f, paint)
         textPaint.color = 0xFFFFFFFF.toInt()
+        textPaint.textAlign = Paint.Align.CENTER
         textPaint.textSize = 10f
         canvas.drawText("${b.config.name} (${b.hp}/${b.maxHp})", worldW * 0.5f, 109f, textPaint)
       }
@@ -500,6 +673,20 @@ class WorldRenderer {
     val bodyTop = -hh - bob
     val bodyBottom = if (isSliding) -1.5f else -4.5f - bob
     val bodyH = bodyBottom - bodyTop
+
+    // Flowing Crimson Cape (matches heroic silhouette look while keeping cartoon style!)
+    if (!isGhost && !isSliding) {
+      val flutter = sin(animTime * 11f) * 2.5f
+      paint.color = 0xFFE11D48.toInt()
+      paint.alpha = 235
+      path.reset()
+      path.moveTo(-dir * (hw - 4f), bodyTop + bodyH * 0.40f)
+      path.quadTo(-dir * (hw + 9f), bodyTop + bodyH * 0.50f + flutter, -dir * (hw + 14f), bodyTop + bodyH * 0.85f + flutter)
+      path.lineTo(-dir * (hw + 2f), bodyTop + bodyH * 0.72f)
+      path.close()
+      canvas.drawPath(path, paint)
+      paint.alpha = alpha
+    }
 
     // 1. Wagging cartoon devil tail
     if (!isGhost) {
@@ -719,48 +906,77 @@ class WorldRenderer {
   }
 
   private fun drawSpikes(canvas: Canvas, x: Float, y: Float, w: Float, h: Float, dir: SpikeDir, extend: Float) {
-    paint.color = 0xFFFF2A54.toInt()
-    strokePaint.color = 0xFFFFD6DE.toInt()
-    strokePaint.strokeWidth = 1.2f
-
     if (dir == SpikeDir.UP || dir == SpikeDir.DOWN) {
       val count = max(2, (w / 14f).toInt())
       val sw = w / count
       for (i in 0 until count) {
+        val midX = x + (i + 0.5f) * sw
+        val lx = x + i * sw + 1f
+        val rx = x + (i + 1f) * sw - 1f
+        val baseY = if (dir == SpikeDir.UP) y + h else y
+        val tipY = if (dir == SpikeDir.UP) y + h - h * extend else y + h * extend
+
+        // Left bright steel half
+        paint.color = 0xFFF1F5F9.toInt()
         path.reset()
-        if (dir == SpikeDir.UP) {
-          val tipY = y + h - h * extend
-          path.moveTo(x + i * sw + 1f, y + h)
-          path.lineTo(x + (i + 0.5f) * sw, tipY)
-          path.lineTo(x + (i + 1f) * sw - 1f, y + h)
-        } else {
-          val tipY = y + h * extend
-          path.moveTo(x + i * sw + 1f, y)
-          path.lineTo(x + (i + 0.5f) * sw, tipY)
-          path.lineTo(x + (i + 1f) * sw - 1f, y)
-        }
+        path.moveTo(lx, baseY)
+        path.lineTo(midX, tipY)
+        path.lineTo(midX, baseY)
         path.close()
         canvas.drawPath(path, paint)
+
+        // Right shaded steel half
+        paint.color = 0xFF64748B.toInt()
+        path.reset()
+        path.moveTo(midX, baseY)
+        path.lineTo(midX, tipY)
+        path.lineTo(rx, baseY)
+        path.close()
+        canvas.drawPath(path, paint)
+
+        // Crisp dark metal edge
+        strokePaint.color = 0xFF1E293B.toInt()
+        strokePaint.strokeWidth = 1.1f
+        path.reset()
+        path.moveTo(lx, baseY)
+        path.lineTo(midX, tipY)
+        path.lineTo(rx, baseY)
+        path.close()
         canvas.drawPath(path, strokePaint)
       }
     } else {
       val count = max(2, (h / 14f).toInt())
       val sh = h / count
       for (i in 0 until count) {
+        val midY = y + (i + 0.5f) * sh
+        val ty = y + i * sh + 1f
+        val by = y + (i + 1f) * sh - 1f
+        val baseX = if (dir == SpikeDir.LEFT) x + w else x
+        val tipX = if (dir == SpikeDir.LEFT) x + w - w * extend else x + w * extend
+
+        paint.color = 0xFFF1F5F9.toInt()
         path.reset()
-        if (dir == SpikeDir.LEFT) {
-          val tipX = x + w - w * extend
-          path.moveTo(x + w, y + i * sh + 1f)
-          path.lineTo(tipX, y + (i + 0.5f) * sh)
-          path.lineTo(x + w, y + (i + 1f) * sh - 1f)
-        } else {
-          val tipX = x + w * extend
-          path.moveTo(x, y + i * sh + 1f)
-          path.lineTo(tipX, y + (i + 0.5f) * sh)
-          path.lineTo(x, y + (i + 1f) * sh - 1f)
-        }
+        path.moveTo(baseX, ty)
+        path.lineTo(tipX, midY)
+        path.lineTo(baseX, midY)
         path.close()
         canvas.drawPath(path, paint)
+
+        paint.color = 0xFF64748B.toInt()
+        path.reset()
+        path.moveTo(baseX, midY)
+        path.lineTo(tipX, midY)
+        path.lineTo(baseX, by)
+        path.close()
+        canvas.drawPath(path, paint)
+
+        strokePaint.color = 0xFF1E293B.toInt()
+        strokePaint.strokeWidth = 1.1f
+        path.reset()
+        path.moveTo(baseX, ty)
+        path.lineTo(tipX, midY)
+        path.lineTo(baseX, by)
+        path.close()
         canvas.drawPath(path, strokePaint)
       }
     }
@@ -830,15 +1046,43 @@ class WorldRenderer {
       drawSpikes(canvas, x, y + 18f, w, h - 18f, SpikeDir.UP, 1f)
       return
     }
-    paint.color = 0xFF221A3B.toInt()
-    rect.set(x, y, x + w, y + h)
-    canvas.drawRoundRect(rect, 8f, 8f, paint)
-    strokePaint.color = if (locked) 0xFFFF2A54.toInt() else 0xFF2EE59D.toInt()
-    strokePaint.strokeWidth = 2.5f
-    canvas.drawRoundRect(rect, 8f, 8f, strokePaint)
+    val glowCol = if (locked) 0xFFFF2A54.toInt() else 0xFF00D4FF.toInt()
+    val coreCol = if (locked) 0xFF701028.toInt() else 0xFF1D4ED8.toInt()
+    val innerGlow = if (locked) 0xCCFF4D6D.toInt() else 0xDD38BDF8.toInt()
 
-    paint.color = if (locked) 0x66FF2A54 else 0xCC2EE59D.toInt()
-    rect.set(x + 5f, y + 6f, x + w - 5f, y + h - 4f)
-    canvas.drawRoundRect(rect, 5f, 5f, paint)
+    // Outer neon portal aura
+    paint.color = (glowCol and 0x00FFFFFF) or 0x38000000
+    rect.set(x - 5f, y - 5f, x + w + 5f, y + h + 2f)
+    canvas.drawRoundRect(rect, w * 0.5f, w * 0.5f, paint)
+
+    // Glowing stone archway
+    paint.color = 0xFF93C5FD.toInt()
+    rect.set(x, y, x + w, y + h)
+    canvas.drawRoundRect(rect, w * 0.48f, w * 0.48f, paint)
+    strokePaint.color = glowCol
+    strokePaint.strokeWidth = 2.4f
+    canvas.drawRoundRect(rect, w * 0.48f, w * 0.48f, strokePaint)
+
+    // Inner portal vortex
+    paint.shader = LinearGradient(x, y + 6f, x, y + h, coreCol, innerGlow, Shader.TileMode.CLAMP)
+    rect.set(x + 5f, y + 6f, x + w - 5f, y + h - 2f)
+    canvas.drawRoundRect(rect, (w - 10f) * 0.46f, (w - 10f) * 0.46f, paint)
+    paint.shader = null
+
+    // White shimmer swirl or padlock emblem when locked
+    val cx = x + w * 0.5f
+    val cy = y + h * 0.55f
+    if (locked) {
+      paint.color = 0xFFE2E8F0.toInt()
+      rect.set(cx - 6f, cy - 2f, cx + 6f, cy + 8f)
+      canvas.drawRoundRect(rect, 2.5f, 2.5f, paint)
+      strokePaint.color = 0xFFE2E8F0.toInt()
+      strokePaint.strokeWidth = 2f
+      canvas.drawArc(cx - 4f, cy - 8f, cx + 4f, cy, 180f, 180f, false, strokePaint)
+    } else {
+      val pulse = 4f + sin(animTime * 6f) * 1.4f
+      paint.color = 0xAAFFFFFF.toInt()
+      canvas.drawCircle(cx, cy, pulse, paint)
+    }
   }
 }

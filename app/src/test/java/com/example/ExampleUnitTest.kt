@@ -560,4 +560,52 @@ class ExampleUnitTest {
     }
     assertEquals("Each Left/Right tap must emit 1 step SFX", 5, audio.played.count { it == SfxType.RUN })
   }
+
+  @Test
+  fun inGameSoundControlPanelReducerTests() {
+    val initial =
+      com.example.data.db.GameSettingsEntity(
+        musicVolume = 0.70f,
+        sfxVolume = 0.80f,
+        mutedAll = false,
+        preMuteMusicVolume = 0.70f,
+        preMuteSfxVolume = 0.80f,
+      )
+
+    // Mute All remembers previous volumes and sets active output volumes to 0
+    val muted = com.example.ui.SoundControlReducer.applyMuteAll(initial, true)
+    assertTrue(muted.mutedAll)
+    assertEquals(0f, muted.musicVolume, 0.001f)
+    assertEquals(0f, muted.sfxVolume, 0.001f)
+    assertEquals(0.70f, muted.preMuteMusicVolume, 0.001f)
+    assertEquals(0.80f, muted.preMuteSfxVolume, 0.001f)
+
+    // Unmute restores exact pre-mute volumes
+    val unmuted = com.example.ui.SoundControlReducer.applyMuteAll(muted, false)
+    assertFalse(unmuted.mutedAll)
+    assertEquals(0.70f, unmuted.musicVolume, 0.001f)
+    assertEquals(0.80f, unmuted.sfxVolume, 0.001f)
+
+    // Lower (-10%) and Raise (+10%) buttons adjust both channels cleanly without float drift
+    val lowered = com.example.ui.SoundControlReducer.applyStepDelta(unmuted, -0.10f)
+    assertEquals(0.60f, lowered.musicVolume, 0.0001f)
+    assertEquals(0.70f, lowered.sfxVolume, 0.0001f)
+
+    val raisedFromMuted = com.example.ui.SoundControlReducer.applyStepDelta(muted, +0.10f)
+    assertFalse(raisedFromMuted.mutedAll)
+    assertEquals(0.80f, raisedFromMuted.musicVolume, 0.0001f)
+    assertEquals(0.90f, raisedFromMuted.sfxVolume, 0.0001f)
+    assertTrue("Raising music volume above 0 enables BGM immediately", raisedFromMuted.bgmEnabled)
+
+    // Slider updates unmute and clamp within 0..1
+    val customMusic = com.example.ui.SoundControlReducer.applyMusicVolume(muted, 0.45f)
+    assertFalse(customMusic.mutedAll)
+    assertEquals(0.45f, customMusic.musicVolume, 0.001f)
+    assertTrue(customMusic.bgmEnabled)
+
+    val customSfx = com.example.ui.SoundControlReducer.applySfxVolume(muted, 1.35f)
+    assertFalse(customSfx.mutedAll)
+    assertEquals(1f, customSfx.sfxVolume, 0.001f)
+  }
 }
+

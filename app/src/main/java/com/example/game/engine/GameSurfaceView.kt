@@ -205,6 +205,7 @@ class GameSurfaceView(
                           ghostFrames = ghostFrames,
                           showGhost = showGhost,
                           touchController = touchController,
+                          showTouchHudButtons = false,
                         )
                       }
                     }
