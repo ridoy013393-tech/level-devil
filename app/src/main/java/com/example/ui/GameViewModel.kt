@@ -292,10 +292,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     viewModelScope.launch {
       repo.recordDeath(1)
       if (gameOver) {
-        val cur = _session.value
-        if (cur.mode == GameMode.SURVIVAL && cur.survivalWave > 1) {
-          repo.recordSurvivalWave(cur.survivalWave - 1)
-        }
         _session.update { it.copy(modal = GameplayModal.GAME_OVER, lastDeaths = deaths) }
       }
     }
@@ -316,20 +312,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
       var bossRushFinished = false
       when (cur.mode) {
         GameMode.SURVIVAL -> {
-          repo.recordSurvivalWave(cur.survivalWave)
-          earnedGems += cur.survivalWave * 3
+          earnedGems += repo.recordSurvivalWave(cur.survivalWave)
         }
         GameMode.BOSS_RUSH -> {
           val waveCleared = cur.bossRushIndex + 1
-          repo.recordBossRushWave(waveCleared)
-          earnedGems += 10
+          earnedGems += repo.recordBossRushWave(waveCleared)
           if (waveCleared >= LevelCatalog.getBossLevels().size) {
             bossRushFinished = true
           }
         }
         GameMode.DAILY_CHALLENGE -> {
-          repo.recordDailyComplete(cur.dailyDateKey)
-          earnedGems += 25
+          earnedGems += repo.recordDailyComplete(cur.dailyDateKey)
         }
         else -> {
           earnedGems =

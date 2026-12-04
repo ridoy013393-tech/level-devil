@@ -458,9 +458,9 @@ object LevelCatalog {
           movingPlatforms.add(MovingPlatform(cursorX, cursorY, min(96f, segW), 22f, if (mode == MoveTriggerMode.ALWAYS) 40f else 66f, if (mode == MoveTriggerMode.ALWAYS) -50f else 0f, 120f + difficulty * 95f, mode, 85f))
         }
         4 -> {
-          val trapW = min(86f, segW)
-          slidingBlocks.add(SlidingBlock(cursorX, cursorY, trapW, 540f - cursorY, 0f, 145f, 540f + difficulty * 140f, cursorX - 34f, cursorY - 115f, 80f, 120f))
-          if (segW > trapW) solids.add(RectBlock(cursorX + trapW, cursorY, segW - trapW, 540f - cursorY, isIce = isIceWorld))
+          val trapW = min(76f, segW * 0.65f)
+          slidingBlocks.add(SlidingBlock(cursorX, cursorY, trapW, 540f - cursorY, 0f, 145f, 540f + difficulty * 140f, cursorX - 30f, cursorY - 115f, 75f, 120f))
+          solids.add(RectBlock(cursorX + trapW, cursorY, segW - trapW, 540f - cursorY, isIce = isIceWorld))
         }
         5 -> {
           solids.add(RectBlock(cursorX, cursorY, segW, 540f - cursorY, isIce = isIceWorld))

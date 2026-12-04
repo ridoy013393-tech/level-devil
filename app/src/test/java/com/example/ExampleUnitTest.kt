@@ -172,4 +172,57 @@ class ExampleUnitTest {
     assertEquals(st.recordedGhost.size, parsed.size)
     assertNotNull(com.example.game.engine.SmartAiSystem.sampleGhost(parsed, 0.5f))
   }
+
+  @Test
+  fun ceilingSafeSlideAndWideCameraClamping() {
+    val engine =
+      GameEngine(
+        audio = NoOpAudio(),
+        callbacks =
+          object : GameEngineCallbacks {
+            override fun onDeath(levelDeaths: Int, modeGameOver: Boolean) {}
+            override fun onWin(
+              levelId: Int,
+              deaths: Int,
+              timeSec: Float,
+              ghostJson: String,
+              unlockedSecretId: Int?,
+              gemsBonus: Int,
+              bossDefeated: Boolean,
+            ) {}
+            override fun onVibrate(ms: Long) {}
+          },
+      )
+
+    // Floor at y=440, low ceiling from x=120..300 at y=400..420 (gap=20f high -> player height 30f wouldn't fit unless sliding at 16f!)
+    val tunnelLevel =
+      LevelDef(
+        id = 998,
+        world = 1,
+        name = "TUNNEL TEST",
+        width = 960f,
+        spawn = Point2f(60f, 380f),
+        exit = ExitDoor(860f, 388f),
+        solids =
+          listOf(
+            RectBlock(0f, 440f, 960f, 100f),
+            RectBlock(120f, 400f, 180f, 20f),
+          ),
+      )
+    engine.loadLevel(tunnelLevel, GameMode.CLASSIC)
+    repeat(90) { engine.step(GameEngine.FIXED_DT, idleInput(), GraphicsQuality.MEDIUM, visibleWorldW = 1200f) }
+
+    val st = engine.state!!
+    // Wide screen (1200f) on 960f stage should center cameraX at -120f rather than clamping >=0 with right void
+    assertEquals(-120f, st.cameraX, 2f)
+
+    // Hold slide right into tunnel
+    repeat(30) { engine.step(GameEngine.FIXED_DT, idleInput(right = true, slideHeld = true), GraphicsQuality.MEDIUM, visibleWorldW = 1200f) }
+    assertTrue("Player should be inside low tunnel", st.player.x > 120f && st.player.x < 280f)
+    assertEquals("Player must stay crouched at 16f", 16f, st.player.h, 0.1f)
+
+    // Release slide while STILL under the low ceiling -> must stay crouched instead of clipping into ceiling!
+    repeat(20) { engine.step(GameEngine.FIXED_DT, idleInput(slideHeld = false), GraphicsQuality.MEDIUM, visibleWorldW = 1200f) }
+    assertEquals("Player must remain crouched under ceiling", 16f, st.player.h, 0.1f)
+  }
 }

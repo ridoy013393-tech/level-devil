@@ -164,38 +164,44 @@ class GameSurfaceView(
               val rawDt = ((nowNs - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
               lastNs = nowNs
 
+              val vw = width.toFloat()
+              val vh = height.toFloat()
+              val visibleWorldW = if (vh > 0f) (vw / (vh / 540f)).coerceAtLeast(640f) else 960f
+
               if (!isPaused) {
                 accumulator += rawDt
                 synchronized(lock) {
                   while (accumulator >= GameEngine.FIXED_DT) {
                     val snap = touchController.consumeSnapshot()
-                    engine.step(GameEngine.FIXED_DT, snap, activeQuality)
+                    engine.step(GameEngine.FIXED_DT, snap, activeQuality, visibleWorldW)
                     accumulator -= GameEngine.FIXED_DT
                   }
                   renderer.updateAmbient(rawDt, activeQuality)
                 }
               }
 
-              val canvas = holder.lockCanvas()
-              if (canvas != null) {
-                try {
-                  synchronized(lock) {
-                    engine.state?.let { st ->
-                      renderer.render(
-                        canvas = canvas,
-                        viewW = width.toFloat(),
-                        viewH = height.toFloat(),
-                        state = st,
-                        skin = activeSkin,
-                        quality = activeQuality,
-                        ghostFrames = ghostFrames,
-                        showGhost = showGhost,
-                        touchController = touchController,
-                      )
+              if (vw > 0f && vh > 0f) {
+                val canvas = holder.lockCanvas()
+                if (canvas != null) {
+                  try {
+                    synchronized(lock) {
+                      engine.state?.let { st ->
+                        renderer.render(
+                          canvas = canvas,
+                          viewW = vw,
+                          viewH = vh,
+                          state = st,
+                          skin = activeSkin,
+                          quality = activeQuality,
+                          ghostFrames = ghostFrames,
+                          showGhost = showGhost,
+                          touchController = touchController,
+                        )
+                      }
                     }
+                  } finally {
+                    holder.unlockCanvasAndPost(canvas)
                   }
-                } finally {
-                  holder.unlockCanvasAndPost(canvas)
                 }
               }
 

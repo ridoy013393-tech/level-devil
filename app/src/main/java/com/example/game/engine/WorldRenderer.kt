@@ -404,7 +404,7 @@ class WorldRenderer {
 
   private fun drawHudOverlay(canvas: Canvas, worldW: Float, state: EngineWorldState) {
     paint.color = 0xAA0A0716.toInt()
-    rect.set(worldW * 0.5f - 190f, 10f, worldW * 0.5f + 190f, 52f)
+    rect.set(worldW * 0.5f - 205f, 10f, worldW * 0.5f + 205f, 54f)
     canvas.drawRoundRect(rect, 14f, 14f, paint)
     strokePaint.color = 0x33FFFFFF
     strokePaint.strokeWidth = 1.5f
@@ -413,21 +413,52 @@ class WorldRenderer {
     textPaint.textAlign = Paint.Align.CENTER
     textPaint.color = 0xFFFFB703.toInt()
     textPaint.textSize = 14f
-    val modeLabel = if (state.mode == GameMode.CLASSIC) "LVL ${state.level.id}" else state.mode.title
+    val modeLabel =
+      when (state.mode) {
+        GameMode.CLASSIC -> "LVL ${state.level.id}"
+        GameMode.BOSS_RUSH -> "BOSS RUSH (${state.level.world}/12)"
+        else -> state.mode.title
+      }
     canvas.drawText("$modeLabel  •  ${state.level.name}", worldW * 0.5f, 28f, textPaint)
 
-    textPaint.color = 0xFFD9D4F0.toInt()
+    val isTimeAttack = state.mode == GameMode.TIME_ATTACK
+    val displayTime =
+      if (isTimeAttack) max(0f, state.level.parTimeSec - state.elapsed) else state.elapsed
+    val timeUrgent = isTimeAttack && displayTime < 6f
+    textPaint.color = if (timeUrgent && sin(state.animTime * 16f) > 0f) 0xFFFF2A54.toInt() else 0xFFD9D4F0.toInt()
     textPaint.textSize = 12f
-    val timeStr = String.format("%.1fs", state.elapsed)
-    canvas.drawText("💀 ${state.deaths}    ⏱ $timeStr    💎 ${state.collectedGemsCount}", worldW * 0.5f, 44f, textPaint)
+    val timeStr = String.format("%.1fs", displayTime)
+    val timePrefix = if (isTimeAttack) "⏳" else "⏱"
+    canvas.drawText("💀 ${state.deaths}    $timePrefix $timeStr    💎 ${state.collectedGemsCount}", worldW * 0.5f, 45f, textPaint)
 
-    if (state.toastTimer > 0f && state.toastText.isNotEmpty()) {
+    if (state.curseTimer > 0f) {
+      val pulseAlpha = (160 + (sin(state.animTime * 12f) * 65f).toInt()).coerceIn(90, 235)
+      paint.color = Color.argb(pulseAlpha, 114, 9, 183)
+      rect.set(worldW * 0.5f - 132f, 60f, worldW * 0.5f + 132f, 84f)
+      canvas.drawRoundRect(rect, 12f, 12f, paint)
+      textPaint.color = 0xFFFFFFFF.toInt()
+      textPaint.textSize = 12f
+      canvas.drawText(String.format("⇄ CURSED CONTROLS (%.1fs)", state.curseTimer), worldW * 0.5f, 76f, textPaint)
+    } else if (state.toastTimer > 0f && state.toastText.isNotEmpty()) {
       paint.color = 0xDD1A0E2E.toInt()
-      rect.set(worldW * 0.5f - 125f, 62f, worldW * 0.5f + 125f, 90f)
+      rect.set(worldW * 0.5f - 135f, 62f, worldW * 0.5f + 135f, 90f)
       canvas.drawRoundRect(rect, 14f, 14f, paint)
       textPaint.color = 0xFFFFB3C1.toInt()
       textPaint.textSize = 13f
       canvas.drawText(state.toastText, worldW * 0.5f, 81f, textPaint)
+    } else if (state.mode == GameMode.CLASSIC && state.level.id in 1..3 && state.elapsed < 5.5f) {
+      val tip =
+        when (state.level.id) {
+          1 -> "TIP: DOUBLE-TAP JUMP IN AIR • USE DASH"
+          2 -> "TIP: SOME EXIT DOORS ARE TRAPS!"
+          else -> "TIP: USE SLIDE TO DUCK LOW HAZARDS"
+        }
+      paint.color = 0xAA0F0B1E.toInt()
+      rect.set(worldW * 0.5f - 165f, 62f, worldW * 0.5f + 165f, 84f)
+      canvas.drawRoundRect(rect, 12f, 12f, paint)
+      textPaint.color = 0xFF00E5FF.toInt()
+      textPaint.textSize = 11f
+      canvas.drawText(tip, worldW * 0.5f, 77f, textPaint)
     }
 
     state.boss?.let { b ->

@@ -243,6 +243,7 @@ fun LevelDevilAppRoot(
           onNextAfterVictory = { vm.nextAfterVictory() },
           onExitToMenu = { vm.exitGameplayToMenu() },
           onUpdateAudio = { m, mu, sf -> vm.updateAudioSettings(m, mu, sf) },
+          onUpdateControls = { cfg -> vm.updateControlSettings(cfg) },
           onEngineDeath = { deaths, over -> vm.onEngineDeath(deaths, over) },
           onEngineWin = { id, deaths, time, ghost, secId, gems, boss ->
             vm.onEngineWin(id, deaths, time, ghost, secId, gems, boss)

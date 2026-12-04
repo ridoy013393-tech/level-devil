@@ -41,6 +41,7 @@ fun GameplayScreen(
   onNextAfterVictory: () -> Unit,
   onExitToMenu: () -> Unit,
   onUpdateAudio: (Float, Float, Float) -> Unit,
+  onUpdateControls: (ControlLayoutConfig) -> Unit,
   onEngineDeath: (Int, Boolean) -> Unit,
   onEngineWin: (Int, Int, Float, String, Int?, Int, Boolean) -> Unit,
 ) {
@@ -96,10 +97,12 @@ fun GameplayScreen(
         PauseOverlay(
           session = session,
           settings = settings,
+          controlConfig = controlConfig,
           onResume = onResume,
           onRestart = onRestart,
           onExitToMenu = onExitToMenu,
           onUpdateAudio = onUpdateAudio,
+          onUpdateControls = onUpdateControls,
         )
       GameplayModal.VICTORY ->
         VictoryOverlay(
@@ -118,31 +121,51 @@ fun GameplayScreen(
   }
 }
 
+private enum class PauseTab {
+  MAIN,
+  AUDIO,
+  CONTROLS,
+}
+
 @Composable
 private fun PauseOverlay(
   session: ActiveSessionState,
   settings: GameSettingsEntity,
+  controlConfig: ControlLayoutConfig,
   onResume: () -> Unit,
   onRestart: () -> Unit,
   onExitToMenu: () -> Unit,
   onUpdateAudio: (Float, Float, Float) -> Unit,
+  onUpdateControls: (ControlLayoutConfig) -> Unit,
 ) {
+  var activeTab by remember { mutableStateOf(PauseTab.MAIN) }
+
   Box(
     modifier = Modifier.fillMaxSize().background(Color(0xAA06040D)),
     contentAlignment = Alignment.Center,
   ) {
     Surface(
-      modifier = Modifier.widthIn(max = 420.dp).padding(16.dp),
+      modifier = Modifier.widthIn(max = 460.dp).padding(16.dp),
       shape = RoundedCornerShape(22.dp),
       color = ObsidianSurface,
       border = BorderStroke(1.5.dp, DevilCrimson.copy(alpha = 0.65f)),
     ) {
       Column(
-        modifier = Modifier.padding(20.dp),
+        modifier = Modifier.padding(18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Text("PAUSED", fontSize = 24.sp, fontWeight = FontWeight.Black, color = TextLight)
+        Text(
+          text =
+            when (activeTab) {
+              PauseTab.MAIN -> "PAUSED"
+              PauseTab.AUDIO -> "IN-GAME AUDIO"
+              PauseTab.CONTROLS -> "IN-GAME CONTROLS"
+            },
+          fontSize = 22.sp,
+          fontWeight = FontWeight.Black,
+          color = TextLight,
+        )
         Text(
           text = "W${session.level.world} • ${session.level.name} (${session.mode.title})",
           fontSize = 12.sp,
@@ -150,55 +173,127 @@ private fun PauseOverlay(
           fontWeight = FontWeight.Bold,
         )
 
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Text("Sound & Music", color = TextLight, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-          Switch(
-            checked = settings.masterVolume > 0.05f,
-            onCheckedChange = { enabled ->
-              onUpdateAudio(if (enabled) 0.9f else 0f, settings.musicVolume, settings.sfxVolume)
-            },
-            modifier = Modifier.testTag("pause_mute_switch"),
-          )
-        }
+        when (activeTab) {
+          PauseTab.MAIN -> {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              OutlinedButton(
+                onClick = { activeTab = PauseTab.AUDIO },
+                modifier = Modifier.weight(1f).height(46.dp).testTag("pause_audio_button"),
+                border = BorderStroke(1.dp, DevilAmber.copy(alpha = 0.7f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = DevilAmber),
+              ) {
+                Icon(Icons.Filled.VolumeUp, contentDescription = "Audio", modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("AUDIO", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+              }
+              OutlinedButton(
+                onClick = { activeTab = PauseTab.CONTROLS },
+                modifier = Modifier.weight(1f).height(46.dp).testTag("pause_controls_button"),
+                border = BorderStroke(1.dp, DevilCyan.copy(alpha = 0.7f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = DevilCyan),
+              ) {
+                Icon(Icons.Filled.Gamepad, contentDescription = "Controls", modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("CONTROLS", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+              }
+            }
 
-        Button(
-          onClick = onResume,
-          modifier = Modifier.fillMaxWidth().height(48.dp).testTag("resume_button"),
-          colors = ButtonDefaults.buttonColors(containerColor = DevilCrimson),
-        ) {
-          Icon(Icons.Filled.PlayArrow, contentDescription = "Resume")
-          Spacer(Modifier.width(8.dp))
-          Text("RESUME", fontWeight = FontWeight.Black)
-        }
+            Button(
+              onClick = onResume,
+              modifier = Modifier.fillMaxWidth().height(48.dp).testTag("resume_button"),
+              colors = ButtonDefaults.buttonColors(containerColor = DevilCrimson),
+            ) {
+              Icon(Icons.Filled.PlayArrow, contentDescription = "Resume")
+              Spacer(Modifier.width(8.dp))
+              Text("RESUME", fontWeight = FontWeight.Black)
+            }
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-          OutlinedButton(
-            onClick = onRestart,
-            modifier = Modifier.weight(1f).height(48.dp).testTag("restart_button"),
-            border = BorderStroke(1.dp, DevilCyan),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = DevilCyan),
-          ) {
-            Icon(Icons.Filled.Refresh, contentDescription = "Restart")
-            Spacer(Modifier.width(6.dp))
-            Text("RESTART", fontWeight = FontWeight.Bold)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+              OutlinedButton(
+                onClick = onRestart,
+                modifier = Modifier.weight(1f).height(48.dp).testTag("restart_button"),
+                border = BorderStroke(1.dp, DevilCyan),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = DevilCyan),
+              ) {
+                Icon(Icons.Filled.Refresh, contentDescription = "Restart")
+                Spacer(Modifier.width(6.dp))
+                Text("RESTART", fontWeight = FontWeight.Bold)
+              }
+              OutlinedButton(
+                onClick = onExitToMenu,
+                modifier = Modifier.weight(1f).height(48.dp).testTag("pause_menu_button"),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = TextLight),
+              ) {
+                Icon(Icons.Filled.Home, contentDescription = "Main Menu")
+                Spacer(Modifier.width(6.dp))
+                Text("MENU", fontWeight = FontWeight.Bold)
+              }
+            }
           }
-          OutlinedButton(
-            onClick = onExitToMenu,
-            modifier = Modifier.weight(1f).height(48.dp).testTag("pause_menu_button"),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = TextLight),
-          ) {
-            Icon(Icons.Filled.Home, contentDescription = "Main Menu")
-            Spacer(Modifier.width(6.dp))
-            Text("MENU", fontWeight = FontWeight.Bold)
+
+          PauseTab.AUDIO -> {
+            CompactPauseSlider("Master (${(settings.masterVolume * 100).toInt()}%)", settings.masterVolume, 0f..1f) {
+              onUpdateAudio(it, settings.musicVolume, settings.sfxVolume)
+            }
+            CompactPauseSlider("Music (${(settings.musicVolume * 100).toInt()}%)", settings.musicVolume, 0f..1f) {
+              onUpdateAudio(settings.masterVolume, it, settings.sfxVolume)
+            }
+            CompactPauseSlider("SFX (${(settings.sfxVolume * 100).toInt()}%)", settings.sfxVolume, 0f..1f) {
+              onUpdateAudio(settings.masterVolume, settings.musicVolume, it)
+            }
+            Button(
+              onClick = { activeTab = PauseTab.MAIN },
+              modifier = Modifier.fillMaxWidth().height(46.dp).testTag("pause_audio_done"),
+              colors = ButtonDefaults.buttonColors(containerColor = DevilCrimson),
+            ) { Text("DONE", fontWeight = FontWeight.Black) }
+          }
+
+          PauseTab.CONTROLS -> {
+            CompactPauseSlider("Button Size (${(controlConfig.buttonScale * 100).toInt()}%)", controlConfig.buttonScale, 0.75f..1.35f) {
+              onUpdateControls(controlConfig.copy(buttonScale = it))
+            }
+            CompactPauseSlider("Transparency (${(controlConfig.buttonAlpha * 100).toInt()}%)", controlConfig.buttonAlpha, 0.25f..1.0f) {
+              onUpdateControls(controlConfig.copy(buttonAlpha = it))
+            }
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Text("Vibration Haptics", color = TextLight, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+              Switch(
+                checked = controlConfig.hapticsEnabled,
+                onCheckedChange = { onUpdateControls(controlConfig.copy(hapticsEnabled = it)) },
+              )
+            }
+            Button(
+              onClick = { activeTab = PauseTab.MAIN },
+              modifier = Modifier.fillMaxWidth().height(46.dp).testTag("pause_controls_done"),
+              colors = ButtonDefaults.buttonColors(containerColor = DevilCyan, contentColor = ObsidianDeep),
+            ) { Text("DONE", fontWeight = FontWeight.Black) }
           }
         }
       }
     }
+  }
+}
+
+@Composable
+private fun CompactPauseSlider(
+  label: String,
+  value: Float,
+  range: ClosedFloatingPointRange<Float>,
+  onChange: (Float) -> Unit,
+) {
+  Column(modifier = Modifier.fillMaxWidth()) {
+    Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = TextLight)
+    Slider(
+      value = value.coerceIn(range.start, range.endInclusive),
+      onValueChange = onChange,
+      valueRange = range,
+      colors = SliderDefaults.colors(thumbColor = DevilAmber, activeTrackColor = DevilAmber),
+    )
   }
 }
 

@@ -78,7 +78,10 @@ class GameEngine(
         enemies = lvl.enemies.map { RuntimeEnemy(it, it.x, it.y) },
         boss = lvl.boss?.let { RuntimeBoss(it, it.x, it.y, hp = it.hp, maxHp = it.hp) },
       )
-    worldState.cameraX = max(0f, min(lvl.width - 960f, player.x - 360f))
+    val maxCam = lvl.width - worldState.visibleWorldWidth
+    worldState.cameraX =
+      if (maxCam <= 0f) maxCam * 0.5f
+      else (player.x - worldState.visibleWorldWidth * 0.38f).coerceIn(0f, maxCam)
     state = worldState
   }
 
@@ -86,8 +89,9 @@ class GameEngine(
     levelTemplate?.let { loadLevel(it, activeMode, keepDeaths = false, keepCheckpoint = false) }
   }
 
-  fun step(dt: Float, input: InputSnapshot, quality: GraphicsQuality) {
+  fun step(dt: Float, input: InputSnapshot, quality: GraphicsQuality, visibleWorldW: Float = 960f) {
     val st = state ?: return
+    st.visibleWorldWidth = visibleWorldW.coerceAtLeast(640f)
     st.animTime += dt
     if (st.shake > 0f) st.shake = max(0f, st.shake - dt * 36f)
     if (st.flashAlpha > 0f) st.flashAlpha = max(0f, st.flashAlpha - dt * 2.2f)
@@ -178,7 +182,7 @@ class GameEngine(
       callbacks.onVibrate(18L)
     }
 
-    // Slide input (shrinks player height to 16f to slip under low hazards!)
+    // Slide input (shrinks player height to 16f; checks ceiling clearance before standing back up!)
     if (input.slideHeld && p.onGround && p.dashTimer <= 0f) {
       if (p.slideTimer <= 0f) {
         audio.playSfx(SfxType.SLIDE)
@@ -190,8 +194,23 @@ class GameEngine(
     } else if (p.slideTimer > 0f) {
       p.slideTimer = max(0f, p.slideTimer - dt)
       if (p.slideTimer == 0f) {
-        if (p.gravityDir == 1) p.y -= 14f
-        p.h = 30f
+        collectActiveSolids(st)
+        val standY = if (p.gravityDir == 1) p.y - 14f else p.y
+        var blocked = false
+        for (i in 0 until solidScratch.size) {
+          val s = solidScratch[i]
+          if (overlap(p.x + 1f, standY, p.w - 2f, 30f, s.x, s.y, s.w, s.h)) {
+            blocked = true
+            break
+          }
+        }
+        if (blocked) {
+          p.slideTimer = 0.05f
+          p.vx = p.facing * MOVE_SPEED * 0.65f
+        } else {
+          if (p.gravityDir == 1) p.y -= 14f
+          p.h = 30f
+        }
       }
     }
 
@@ -323,10 +342,13 @@ class GameEngine(
       }
     }
 
-    // Trigger crumble if standing on one
-    if (p.onGround && p.gravityDir == 1) {
+    // Trigger crumble if standing on one (supports normal and inverted gravity)
+    if (p.onGround) {
       for (c in st.crumbles) {
-        if (!c.gone && !c.triggered && abs((p.y + p.h) - c.def.y) <= 2f && p.x + p.w > c.def.x && p.x < c.def.x + c.def.w) {
+        val touching =
+          if (p.gravityDir == 1) abs((p.y + p.h) - c.def.y) <= 2.5f
+          else abs(p.y - (c.def.y + c.def.h)) <= 2.5f
+        if (!c.gone && !c.triggered && touching && p.x + p.w > c.def.x && p.x < c.def.x + c.def.w) {
           c.triggered = true
           c.timer = c.def.delay
         }
@@ -420,7 +442,11 @@ class GameEngine(
       return
     }
 
-    val targetCam = max(0f, min(st.level.width - 960f, p.x + p.w * 0.5f - 960f * 0.38f))
+    val visW = st.visibleWorldWidth
+    val maxCam = st.level.width - visW
+    val targetCam =
+      if (maxCam <= 0f) maxCam * 0.5f
+      else (p.x + p.w * 0.5f - visW * 0.38f).coerceIn(0f, maxCam)
     st.cameraX += (targetCam - st.cameraX) * min(1f, dt * 8.5f)
   }
 
@@ -484,9 +510,11 @@ class GameEngine(
       for (e in st.enemies) {
         if (!e.alive) continue
         if (overlap(p.x + 2f, p.y + 2f, p.w - 4f, p.h - 4f, e.x, e.y, e.w, e.h)) {
-          if (p.vy > 80f && p.y + p.h - p.vy * FIXED_DT <= e.y + 10f) {
+          val stompDown = p.gravityDir == 1 && p.vy > 40f && p.y + p.h - p.vy * FIXED_DT <= e.y + 12f
+          val stompUp = p.gravityDir == -1 && p.vy < -40f && p.y - p.vy * FIXED_DT >= e.y + e.h - 12f
+          if (stompDown || stompUp) {
             e.alive = false
-            p.vy = -480f
+            p.vy = -480f * p.gravityDir
             spawnParticles(st, e.x + e.w * 0.5f, e.y + e.h * 0.5f, 14, 0xFFFFB703.toInt(), 160f, quality)
             audio.playSfx(SfxType.TRAP)
           } else {
@@ -498,16 +526,18 @@ class GameEngine(
 
       st.boss?.let { b ->
         if (!b.defeated) {
-          if (b.shockwaveDir != 0 && hypot((p.x + p.w * 0.5f) - b.shockwaveX, (p.y + p.h * 0.5f) - b.shockwaveY) < 20f) {
+          if (b.shockwaveDir != 0 && hypot((p.x + p.w * 0.5f) - b.shockwaveX, (p.y + p.h * 0.5f) - b.shockwaveY) < 18f) {
             triggerDeath(st, "BOSS SHOCKWAVE!")
             return true
           }
           if (overlap(p.x + 2f, p.y + 2f, p.w - 4f, p.h - 4f, b.x, b.y, b.w, b.h)) {
-            if (p.vy > 50f && p.y + p.h <= b.y + 22f && b.hurtTimer <= 0f) {
+            val relativeDown = (p.vy - b.vy) > -30f
+            val aboveBossHead = p.y + p.h <= b.y + 34f
+            if (relativeDown && aboveBossHead && b.hurtTimer <= 0f) {
               b.hp -= 1
-              b.hurtTimer = 0.7f
-              p.vy = -560f
-              p.jumpsRemaining = 1
+              b.hurtTimer = 0.75f
+              p.vy = -580f
+              p.jumpsRemaining = 2
               st.shake = 10f
               spawnParticles(st, b.x + b.w * 0.5f, b.y, 18, 0xFFFFD166.toInt(), 210f, quality)
               audio.playSfx(SfxType.LASER)

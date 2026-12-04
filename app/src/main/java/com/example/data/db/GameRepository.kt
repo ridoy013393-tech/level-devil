@@ -169,25 +169,29 @@ class GameRepository(private val context: Context, private val dao: GameDao) {
     dao.upsertProgress(cur.copy(currentLevel = levelId))
   }
 
-  suspend fun recordSurvivalWave(wavesCleared: Int) {
+  suspend fun recordSurvivalWave(wavesCleared: Int): Int {
     val cur = dao.getProgressOnce() ?: PlayerProgressEntity()
     val best = maxOf(cur.survivalBestScore, wavesCleared)
-    dao.upsertProgress(cur.copy(survivalBestScore = best, gems = cur.gems + wavesCleared * 3))
+    val reward = wavesCleared * 3
+    dao.upsertProgress(cur.copy(survivalBestScore = best, gems = cur.gems + reward))
     if (wavesCleared >= 5) unlockAchievement("survival_5")
+    return reward
   }
 
-  suspend fun recordDailyComplete(dateKey: String) {
+  suspend fun recordDailyComplete(dateKey: String): Int {
     val cur = dao.getProgressOnce() ?: PlayerProgressEntity()
-    if (cur.dailyCompletedDate != dateKey) {
-      dao.upsertProgress(cur.copy(dailyCompletedDate = dateKey, gems = cur.gems + 25))
-    }
+    val reward = if (cur.dailyCompletedDate != dateKey) 25 else 3
+    dao.upsertProgress(cur.copy(dailyCompletedDate = dateKey, gems = cur.gems + reward))
+    return reward
   }
 
-  suspend fun recordBossRushWave(wave: Int) {
+  suspend fun recordBossRushWave(wave: Int): Int {
     val cur = dao.getProgressOnce() ?: PlayerProgressEntity()
-    if (wave > cur.bossRushBestWave) {
-      dao.upsertProgress(cur.copy(bossRushBestWave = wave, gems = cur.gems + 10))
-    }
+    val isNewRecord = wave > cur.bossRushBestWave
+    val best = maxOf(cur.bossRushBestWave, wave)
+    val reward = 10 + (if (isNewRecord) 15 else 0)
+    dao.upsertProgress(cur.copy(bossRushBestWave = best, gems = cur.gems + reward))
+    return reward
   }
 
   suspend fun buyOrEquipSkin(skinId: String, cost: Int): Boolean {

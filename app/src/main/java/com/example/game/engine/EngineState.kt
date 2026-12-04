@@ -150,6 +150,7 @@ class EngineWorldState(
   var elapsed: Float = 0f,
   var checkpointReached: Boolean = false,
   var cameraX: Float = 0f,
+  var visibleWorldWidth: Float = 960f,
   var shake: Float = 0f,
   var flashAlpha: Float = 0f,
   var deadTimer: Float = 0f,

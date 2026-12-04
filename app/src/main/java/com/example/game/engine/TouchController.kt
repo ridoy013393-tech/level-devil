@@ -125,11 +125,10 @@ class TouchController {
           val pid = event.getPointerId(i)
           val x = event.getX(i)
           val y = event.getY(i)
-          // Update movement / action buttons smoothly on finger slide
+          val bestMoveBox = findClosestHit(x, y, slop = 16f, includeHud = false)
           for (box in buttons.values) {
             if (box.id == ControlButtonId.PAUSE || box.id == ControlButtonId.RESTART) continue
-            val inside = hitTest(box, x, y, slop = 18f)
-            if (inside) box.pointers.add(pid) else box.pointers.remove(pid)
+            if (bestMoveBox?.id == box.id) box.pointers.add(pid) else box.pointers.remove(pid)
           }
         }
         refreshPressedStates()
@@ -149,16 +148,31 @@ class TouchController {
   }
 
   private fun assignPointer(pid: Int, x: Float, y: Float, triggerHudTap: Boolean) {
-    for (box in buttons.values) {
-      if (hitTest(box, x, y, slop = 14f)) {
-        box.pointers.add(pid)
-        if (triggerHudTap) {
-          if (box.id == ControlButtonId.PAUSE) onPauseTap?.invoke()
-          if (box.id == ControlButtonId.RESTART) onRestartTap?.invoke()
-        }
+    val best = findClosestHit(x, y, slop = 12f, includeHud = true)
+    if (best != null) {
+      best.pointers.add(pid)
+      if (triggerHudTap) {
+        if (best.id == ControlButtonId.PAUSE) onPauseTap?.invoke()
+        if (best.id == ControlButtonId.RESTART) onRestartTap?.invoke()
       }
     }
     refreshPressedStates()
+  }
+
+  private fun findClosestHit(x: Float, y: Float, slop: Float, includeHud: Boolean): ControlButtonBox? {
+    var best: ControlButtonBox? = null
+    var bestDist = Float.MAX_VALUE
+    for (box in buttons.values) {
+      if (!includeHud && (box.id == ControlButtonId.PAUSE || box.id == ControlButtonId.RESTART)) continue
+      if (hitTest(box, x, y, slop)) {
+        val d = hypot(x - box.rect.centerX(), y - box.rect.centerY())
+        if (d < bestDist) {
+          bestDist = d
+          best = box
+        }
+      }
+    }
+    return best
   }
 
   private fun hitTest(box: ControlButtonBox, x: Float, y: Float, slop: Float): Boolean {
